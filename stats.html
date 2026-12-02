@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none';">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e2520">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, follow">
+  <meta name="description" content="Статистика участников и рейтинги третьего сезона Minecraft-сервера PIPINDERS.">
+  <link rel="canonical" href="https://pipinders.ru/stats.html">
+  <link rel="icon" href="./assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="./assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
+  <link rel="manifest" href="./site.webmanifest">
+  <title>Статистика игроков — Сезон III | PIPINDERS</title>
+  <link rel="stylesheet" href="./css/base.css?v=9">
+  <meta name="pipinders-theme-before">
+  <link rel="stylesheet" href="./css/minecraft.css?v=3">
+  <meta name="pipinders-theme-after">
+  <link rel="stylesheet" href="./css/stats.css?v=1">
+  <link rel="stylesheet" href="./css/theme.css?v=1">
+  <noscript><link rel="stylesheet" href="./css/themes/overworld/theme.css?v=1"></noscript>
+  <script src="./js/theme.js?v=1"></script>
+  <script src="./js/theme-runtime.js?v=1" defer></script>
+  <script src="./js/stats.js?v=1" defer></script>
+</head>
+<body class="minecraft-edition stats-page">
+  <a class="skip-link" href="#main">Перейти к статистике</a>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="PIPINDERS — на главную">
+        <span class="brand-emblem" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 32 32" fill="none"><path d="M6 26V6h12l8 8-8 8h-6v4H6Z" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M12 12h6l3 3-3 3h-6v-6Z" fill="currentColor"/></svg></span>
+        <span class="brand-name"><span class="brand-word">PIPINDERS<span class="brand-period">.</span></span><small>MINECRAFT SERVER</small></span>
+      </a>
+      <div class="header-right">
+        <span class="header-coordinate">WORLD_001 <span class="coordinate-dash">/</span> STATISTICS</span>
+        <a class="header-nav gallery-header-home" href="/">НА ГЛАВНУЮ</a>
+        <a class="status-pill gallery-header-cta" href="/#apply"><span class="status-light" aria-hidden="true"></span> ПОДАТЬ ЗАЯВКУ</a>
+      </div>
+    </header>
+    <main id="main" class="stats-main">
+      <section class="stats-intro" aria-labelledby="stats-title">
+        <p class="stats-kicker">МИР / 03 · РЕЙТИНГИ</p>
+        <h1 id="stats-title">ИСТОРИЯ <span>В ЦИФРАХ.</span></h1>
+        <p class="stats-description">Как мы строим, исследуем и проживаем третий сезон PIPINDERS.</p>
+        <p id="stats-updated" class="stats-update" role="status">Загружаем статистику…</p>
+      </section>
+      <section id="stats-summary" class="stats-summary" aria-label="Общая статистика" hidden>
+        <div class="stats-tile"><span>Участники рейтинга</span><strong id="summary-players">—</strong></div>
+        <div class="stats-tile"><span>Общее время</span><strong id="summary-time">—</strong></div>
+        <div class="stats-tile"><span>Блоков сломано</span><strong id="summary-mined">—</strong></div>
+        <div class="stats-tile"><span>Мобов убито</span><strong id="summary-mobs">—</strong></div>
+      </section>
+      <section class="stats-panel" aria-labelledby="ranking-title">
+        <div class="stats-panel-heading">
+          <div><p class="stats-kicker">СЕЗОН III</p><h2 id="ranking-title">Рейтинг игроков</h2></div>
+          <div id="stats-controls" class="stats-controls" hidden>
+            <label>Категория
+              <select id="stats-sort">
+                <option value="play_seconds">Время игры</option>
+                <option value="mined">Сломанные блоки</option>
+                <option value="placed">Поставленные блоки</option>
+                <option value="mobs">Убитые мобы</option>
+                <option value="deaths">Смерти</option>
+              </select>
+            </label>
+            <label>Поиск по нику <input id="stats-search" type="search" maxlength="16" placeholder="Ник игрока" autocomplete="off"></label>
+          </div>
+        </div>
+        <p id="stats-state" role="status">Загружаем данные…</p>
+        <div class="stats-table-wrap" id="stats-table-wrap" hidden tabindex="0" role="region" aria-label="Таблица рейтинга, прокручивается по горизонтали">
+          <table>
+            <caption class="stats-sr-only">Рейтинг игроков по выбранной категории</caption>
+            <thead><tr><th scope="col">Место</th><th scope="col">Игрок</th><th scope="col" data-metric="play_seconds">Наиграно</th><th scope="col" data-metric="mined">Сломано</th><th scope="col" data-metric="placed">Поставлено</th><th scope="col" data-metric="mobs">Мобы</th><th scope="col" data-metric="deaths">Смерти</th></tr></thead>
+            <tbody id="stats-rows"></tbody>
+          </table>
+        </div>
+        <noscript><p>Для загрузки и сортировки рейтинга включи JavaScript.</p></noscript>
+        <p class="stats-note">Показаны только участники, согласившиеся на публикацию статистики. Время берётся из Minecraft, счётчики действий — с установки модуля в сезоне III. Рейтинг обновляется по снимкам данных, а не в реальном времени.</p>
+      </section>
+    </main>
+<footer class="site-footer" id="footer">
+      <span>© 2026 PIPINDERS. ПОСТРОЕНО С НУЛЯ.</span>
+      <a href="/" aria-label="Вернуться на главную">PIPINDERS.RU</a>
+      <nav class="footer-legal" aria-label="Разделы сайта"><a href="/">ГЛАВНАЯ</a><a href="/gallery.html">ЛЕТОПИСЬ</a><a href="/privacy.html">ПОЛИТИКА ДАННЫХ</a><a href="/consent.html">СОГЛАСИЕ</a></nav>
+      <a class="footer-mail" href="mailto:apply@pipinders.ru">apply@pipinders.ru</a>
+    <label class="theme-picker" hidden><span>ТЕМА</span><select aria-label="Оформление сайта" data-theme-picker><option value="auto">Авто</option><option value="overworld">Overworld</option><option value="winter">Зима</option></select></label></footer>
+  </div>
+</body>
+</html>
