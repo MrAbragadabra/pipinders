@@ -445,3 +445,24 @@
   transform: scaleY(.34); transform-origin: center;
   box-shadow: inset -2px 0 #258d2d;
 }
+
+.minecraft-edition .hero-socials {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: min(100%, 360px);
+  margin-top: 16px;
+  padding-right: 5px;
+}
+.minecraft-edition .hero-social-link {
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  gap: 9px;
+}
+.minecraft-edition .hero-social-link svg { flex: 0 0 21px; }
+@media (max-width: 700px) {
+  .minecraft-edition .hero-socials { width: min(100%, 355px); gap: 10px; margin-top: 13px; }
+  .minecraft-edition .hero-social-link { min-height: 46px; }
+}
