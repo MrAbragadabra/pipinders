@@ -15,12 +15,12 @@
   --muted: #c3c4d2;
   --pixel: Monocraft, monospace;
   --block: Pipinders, Impact, sans-serif;
-  --world: url(/assets/images/themes/overworld/world.webp);
+  --world: url(/assets/images/themes/overworld/world.webp?v=2);
   color-scheme: dark;
   scroll-behavior: smooth;
   scroll-padding-top: 24px;
 }
-:root[data-theme="winter"] { --world: url(/assets/images/themes/winter/world.webp); }
+:root[data-theme="winter"] { --world: url(/assets/images/themes/winter/world.webp?v=2); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body, h1, h2, h3, p, ol { margin: 0; }

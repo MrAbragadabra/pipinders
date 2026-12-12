@@ -135,3 +135,39 @@
   .winter-garland { height: 28px; }
 }
 @media (max-width: 370px) { .winter-toggle { width: 29px; } }
+
+/* Individual transforms preserve the responsive centering of the flight layer. */
+@keyframes arrive {
+  from { translate: max(65vw, 100%) 13%; rotate: 7deg; }
+  to { translate: 0 0; rotate: 0deg; }
+}
+@keyframes lift {
+  from { opacity: 0; translate: 0 16px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes hang {
+  from { translate: 0 -115%; }
+  70% { translate: 0 6%; }
+  to { translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .party { animation: arrive 1.65s cubic-bezier(.19,.75,.2,1) .18s backwards; }
+  .party.waiting { visibility: hidden; animation: none; }
+  .winter-garland { animation: hang .85s ease-out backwards; }
+  .index-page .site-header nav,
+  .hero-copy > :not(.actions), .actions > *, .launch-row > * {
+    animation: lift .55s cubic-bezier(.2,.8,.2,1) backwards;
+  }
+  .hero-copy .version { animation-delay: .08s; }
+  .hero-copy h1 { animation-delay: .16s; }
+  .hero-copy .intro { animation-delay: .27s; }
+  .actions .action-primary { animation-delay: .36s; }
+  .actions #shareButton { animation-delay: .45s; }
+  .launch-row .launch-date { animation-delay: .48s; }
+  .launch-row .countdown, .launch-row .launch-passed { animation-delay: .54s; }
+  .launch-row .hero-socials { animation-delay: .60s; }
+  .hero-copy:focus-within > *, .actions:focus-within > *,
+  .launch-row:focus-within > *, .winter-garland:focus-within,
+  .index-page .site-header nav:focus-within { animation: none; }
+}

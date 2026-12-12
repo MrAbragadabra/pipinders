@@ -1,5 +1,15 @@
 'use strict';
 
+// On slow connections keep the lantern and its riders together until the image loads.
+const riders = document.querySelector('.party img');
+if (riders && !riders.complete) {
+  const party = riders.parentElement;
+  party.classList.add('waiting');
+  const startFlight = () => party.classList.remove('waiting');
+  riders.addEventListener('load', startFlight, { once: true });
+  riders.addEventListener('error', () => party.remove(), { once: true });
+}
+
 const shareButton = document.getElementById('shareButton');
 const toast = document.getElementById('toast');
 let toastTimer;
