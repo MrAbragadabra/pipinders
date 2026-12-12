@@ -27,12 +27,15 @@
       pending = null;
       terrain.classList.remove('fallback');
       terrain.insertBefore(frame, terrain.querySelector('.cabin'));
+      terrain.dispatchEvent(new CustomEvent('landscape', { detail: frame }));
       if (!previous) return;
       if (reduced.matches || !frame.animate) {
         previous.remove();
         return;
       }
-      const fade = frame.animate([{ opacity: 0 }, { opacity: 1 }], 1600);
+      const transition = [{ opacity: 0 }, { opacity: 1 }];
+      const fade = frame.animate(transition, 1600);
+      terrain.querySelector('.weather')?.animate(transition, 1600);
       fade.onfinish = fade.oncancel = () => previous.remove();
     };
     frame.onerror = () => {
