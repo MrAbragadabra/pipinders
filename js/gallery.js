@@ -17,19 +17,6 @@
   let activeSeason = SEASONS[0];
   let activeIndex = 0;
   let touchStart = null;
-  function localImage(value, allowedRoot) {
-    if (typeof value !== 'string') return null;
-    try {
-      const url = new URL(value, document.baseURI);
-      const root = new URL(allowedRoot, document.baseURI);
-      if (!['http:', 'https:'].includes(url.protocol) || url.origin !== root.origin ||
-          url.username || url.password || !url.pathname.startsWith(root.pathname) || url.search || url.hash) return null;
-      const name = decodeURIComponent(url.pathname.slice(root.pathname.length));
-      if (!name || name.startsWith('.') || /[\\/\x00-\x1f\x7f]/.test(name) || !/\.(png|jpe?g|webp)$/i.test(name)) return null;
-      return url.href;
-    } catch { return null; }
-  }
-
   function textForCount(count) { return `${count} ${count % 10 === 1 && count % 100 !== 11 ? 'КАДР' :
     (count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14)) ? 'КАДРА' : 'КАДРОВ'}`; }
 
@@ -95,6 +82,7 @@
   function makeCard(item, season, index) {
     const button = document.createElement('button');
     button.className = 'gallery-card';
+    button.id = `${season}-photo-${index + 1}`;
     button.type = 'button';
     button.setAttribute('aria-label', `Открыть скриншот ${index + 1} — сезон ${season === 'season-1' ? '1' : '2'}`);
     const img = document.createElement('img');
@@ -145,8 +133,8 @@
     const allowed = Array.isArray(payload) ? payload : [];
     const safe = allowed.map(item => {
       if (!item || typeof item !== 'object') return null;
-      const src = localImage(item.src, `./gallery/${season}/`);
-      const thumb = localImage(item.thumb, `./assets/images/gallery-thumbs/${season}/`);
+      const src = galleryImage(item.src, `./gallery/${season}/`);
+      const thumb = galleryImage(item.thumb, `./assets/images/gallery-thumbs/${season}/`);
       const w = Number(item.width), h = Number(item.height);
       if (!src || !thumb || !Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 1 || h < 1 || w * h > 70000000) return null;
       return { src, thumb, width: w, height: h };
@@ -170,6 +158,11 @@
       const data = await response.json();
       if (data?.version !== 1 || !data.seasons) throw new Error('invalid manifest');
       for (const season of SEASONS) renderSeason(season, data.seasons[season]);
+      const target = document.getElementById(location.hash.slice(1));
+      if (target?.classList.contains('gallery-card')) {
+        target.focus();
+        target.click();
+      }
     } catch {
       for (const season of SEASONS) {
         const grid = document.getElementById(`${season}-grid`);

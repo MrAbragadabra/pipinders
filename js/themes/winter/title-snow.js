@@ -13,7 +13,7 @@
   let level = .28;
   let fontPx = 0, geometryKey = null, shakeTimer = null;
   let snowActive = !body.classList.contains('winter-snow-off') && !reducedMotion.matches;
-  const wordText = 'СКОРО';
+  const wordText = word.textContent.trim();
   const rand = n => (Math.sin(n * 19.137 + 11.78) * 43758.5453) % 1;
   const noise = n => Math.abs(rand(n));
 
@@ -70,7 +70,7 @@
     for (const p of topEdges) {
       const n = noise(p.x);
       if (n > Math.min(.96, .42 + level * .58)) continue;
-      const y = Math.max(0, Math.round((p.y - 2 - depth * (.4 + noise(p.x + 44) * .6)) / 2) * 2);
+      const y = Math.max(0, Math.round(p.y - depth * (.45 + noise(p.x + 44) * .55)));
       const h = Math.max(2, Math.round((depth + 2) / 2) * 2);
       ctx.fillStyle = n > .73 ? '#cce8da' : n > .45 ? '#e6f6ed' : '#f7fff9';
       ctx.fillRect(p.x, y, 4, h);

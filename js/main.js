@@ -1,20 +1,5 @@
 'use strict';
 
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-
-if ('IntersectionObserver' in window && !reducedMotion.matches) {
-  document.documentElement.classList.add('js');
-  const observer = new IntersectionObserver((entries, ob) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('visible');
-        ob.unobserve(entry.target);
-      }
-    }
-  }, { threshold: 0.12 });
-  document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
-}
-
 const shareButton = document.getElementById('shareButton');
 const toast = document.getElementById('toast');
 let toastTimer;
@@ -48,3 +33,42 @@ shareButton?.addEventListener('click', async () => {
     if (err.name !== 'AbortError') showToast('Адрес сайта: pipinders.ru');
   }
 });
+
+// Keep the homepage preview in sync with the season folders.
+async function loadReel() {
+  const reel = document.querySelector('.reel');
+  const frames = reel.querySelector('.frames');
+  const data = await fetch('/gallery/manifest.json', { redirect: 'error' }).then(response => response.json());
+  if (data?.version !== 1) return;
+  const shots = [1, 2].flatMap(number => {
+    const season = 'season-' + number;
+    return data.seasons[season].map((item, index) => ({
+      number, season, index, url: galleryImage(item?.thumb, 'assets/images/gallery-thumbs/' + season + '/')
+    }));
+  }).filter(item => item.url);
+  if (shots.length < 3) return;
+  let active = Math.max(0, shots.findIndex(shot => shot.number === 2 && shot.index === 4));
+  function step(delta) {
+    active = (active + delta + shots.length) % shots.length;
+    const items = [-1, 0, 1].map(offset => {
+      const shot = shots[(active + offset + shots.length) % shots.length];
+      const link = document.createElement('a');
+      link.href = `/gallery.html#${shot.season}-photo-${shot.index + 1}`;
+      const img = new Image();
+      img.src = shot.url;
+      img.alt = `Открыть снимок ${shot.index + 1}`;
+      img.loading = 'lazy';
+      const caption = document.createElement('span');
+      caption.textContent = 'Сезон ' + shot.number;
+      link.append(img, caption);
+      return link;
+    });
+    frames.replaceChildren(...items);
+  }
+  step(0);
+  reel.querySelectorAll('button').forEach((button, i) => button.addEventListener('click', () => step(i ? 1 : -1)));
+  reel.hidden = false;
+}
+
+// The link to the full gallery remains available if the manifest fails.
+loadReel().catch(() => {});

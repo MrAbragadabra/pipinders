@@ -28,7 +28,7 @@
     catch {  }
   };
 
-  const colors = ['#54fc54', '#e9be83', '#c0f1c0', '#eaa49a', '#e6e7b2'];
+  const colors = ['#ffb632', '#ff5966', '#63ffcb', '#ffdd65', '#86ccff'];
   const wireY = x => {
     const segment = Math.min(3, Math.floor(x / 300));
     const progress = (x - segment * 300) / 300;

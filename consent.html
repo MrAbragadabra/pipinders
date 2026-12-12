@@ -5,31 +5,32 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none';">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0e2520">
+  <meta name="theme-color" content="#10111a">
   <meta name="description" content="Согласие на обработку данных для заявки на PIPINDERS. Редакция 24.11.2026.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://pipinders.ru/consent.html">
   <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/base.css?v=9">
-  <meta name="pipinders-theme-before">
-  <link rel="stylesheet" href="/css/minecraft.css?v=3">
-  <meta name="pipinders-theme-after">
-  <link rel="stylesheet" href="/css/legal.css?v=2">
   <title>Согласие на обработку персональных данных — PIPINDERS</title>
-  <link rel="stylesheet" href="./css/theme.css?v=1">
-  <noscript><link rel="stylesheet" href="./css/themes/overworld/theme.css?v=1"></noscript>
-  <script src="./js/theme.js?v=1"></script>
-  <script src="./js/theme-runtime.js?v=1" defer></script>
+  <script src="/js/theme.js?v=2"></script>
+  <link rel="preload" href="/assets/fonts/Pipinders.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="/css/base.css?v=10">
+  <link rel="stylesheet" href="/css/legal.css?v=10">
+  <script src="/js/theme-runtime.js?v=2" defer></script>
 </head>
-<body class="minecraft-edition legal-page">
+<body class="consent-page">
   <a class="skip-link" href="#main">Перейти к содержанию</a>
-  <div class="site-shell">
     <header class="site-header">
-      <a class="brand" href="/" aria-label="PIPINDERS — на главную"><span class="brand-emblem" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 32 32" fill="none"><path d="M6 26V6h12l8 8-8 8h-6v4H6Z" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M12 12h6l3 3-3 3h-6v-6Z" fill="currentColor"/></svg></span><span class="brand-name"><span class="brand-word">PIPINDERS<span class="brand-period">.</span></span><small>MINECRAFT SERVER</small></span></a>
-      <div class="header-right"><span class="header-coordinate">WORLD_001 <span class="coordinate-dash">/</span> DOCUMENTS</span><a class="header-nav" href="/gallery.html">ЛЕТОПИСЬ</a><a class="header-nav" href="/">НА ГЛАВНУЮ</a></div>
+      <nav aria-label="Основное меню">
+        <a href="/#about">О сервере</a>
+        <a href="/#rules">Правила</a>
+        <a class="brand" href="/" aria-label="PIPINDERS — на главную"><span>PIPI</span>NDERS</a>
+        <a href="/gallery.html">Летопись</a>
+        <a href="/#apply">Заявка</a>
+      </nav>
+
     </header>
     <main class="legal-main" id="main">
-      <div class="legal-hero"><div class="section-kicker"><span class="section-index">DOC /</span> СОГЛАСИЕ</div><h1>Согласие на обработку персональных данных</h1><p class="legal-lead">Отдельный текст согласия для отправки анкеты на приватный Minecraft-сервер PIPINDERS.</p><div class="legal-meta"><span>УТВЕРЖДЕНО: 24.11.2026</span><span>ОПЕРАТОР: МИНИН А. Д.</span></div></div>
+      <div class="legal-hero"><h1>Согласие на обработку персональных данных</h1><p class="legal-lead">Отдельный текст согласия для отправки анкеты на приватный Minecraft-сервер PIPINDERS.</p><div class="legal-meta"><span>УТВЕРЖДЕНО: 24.11.2026</span><span>ОПЕРАТОР: МИНИН А. Д.</span></div></div>
       <article class="legal-document">
       <section class="legal-section"><h2>1. Кто обрабатывает данные</h2><p>Я добровольно даю согласие физическому лицу Минину Александру Даниловичу (оператору проекта PIPINDERS, сайт pipinders.ru), контакт для обращений: apply@pipinders.ru, на обработку персональных данных, указанных мною в заявке на вступление на приватный Minecraft-сервер.</p></section>
 <section class="legal-section"><h2>2. Какие сведения входят в согласие</h2><p>Мой никнейм Minecraft Java Edition; выбранный контакт (Telegram, Discord, адрес электронной почты или другой указанный мной способ связи); свободный текст о себе; факт принятия правил и согласия на обработку данных. При отправке формы для защиты от спама могут обрабатываться IP-адрес, информация о запросе и токен проверки SmartCaptcha.</p></section>
@@ -43,7 +44,13 @@
       </article>
       <a class="legal-back" href="/#apply">← К ЗАЯВКЕ</a>
     </main>
-    <footer class="site-footer"><span>© 2026 PIPINDERS</span><a href="/gallery.html">ЛЕТОПИСЬ</a><a href="/privacy.html">ПОЛИТИКА</a><a href="/consent.html">СОГЛАСИЕ</a><a href="mailto:apply@pipinders.ru">apply@pipinders.ru</a><label class="theme-picker" hidden><span>ТЕМА</span><select aria-label="Оформление сайта" data-theme-picker><option value="auto">Авто</option><option value="overworld">Overworld</option><option value="winter">Зима</option></select></label></footer>
-  </div>
+    <footer class="site-footer" id="footer">
+      <a href="/">© PIPINDERS 2026</a>
+      <a href="/gallery.html">Летопись</a>
+      <a href="/privacy.html">Политика данных</a>
+      <a href="/consent.html">Согласие</a>
+      <a href="mailto:apply@pipinders.ru">apply@pipinders.ru</a>
+      <label class="theme-picker" hidden><span>ТЕМА</span><select aria-label="Оформление сайта" data-theme-picker><option value="auto">Авто</option><option value="overworld">Overworld</option><option value="winter">Зима</option></select></label>
+    </footer>
 </body>
 </html>

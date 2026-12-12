@@ -5,27 +5,24 @@
   if (!config) return;
   const { theme, preference, storageKey } = config;
   const winter = theme === 'winter';
-  document.body.classList.toggle('winter-edition', winter);
   if (winter) {
-    document.querySelectorAll('[data-winter-text]').forEach(node => { node.textContent = node.dataset.winterText; });
     document.querySelectorAll('template[data-winter]').forEach(template => template.replaceWith(template.content.cloneNode(true)));
     const word = document.getElementById('snowy-word');
     if (word) {
       word.classList.add('snowy-word');
       word.setAttribute('role', 'button');
       word.tabIndex = 0;
-      word.setAttribute('aria-label', 'Стряхнуть снег с надписи СКОРО');
+      word.setAttribute('aria-label', 'Стряхнуть снег с надписи ТРЕТИЙ');
       word.title = 'Нажми, чтобы стряхнуть снег';
     }
   } else {
     document.querySelectorAll('template[data-winter]').forEach(template => template.remove());
   }
   const world = document.querySelector('[data-world-art]');
-  if (world) world.src = `./assets/images/themes/${theme}/world.svg`;
   function load(file) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = `./js/themes/winter/${file}?v=1`;
+      script.src = `./js/themes/winter/${file}?v=2`;
       script.onload = resolve;
       script.onerror = reject;
       document.head.append(script);

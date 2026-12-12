@@ -1,12 +1,12 @@
 {
   "name": "PIPINDERS — Minecraft-сервер",
   "short_name": "PIPINDERS",
-  "description": "Новый мир. Твоя история. Скоро открытие.",
+  "description": "Третий сезон приватного сервера Minecraft Java Edition.",
   "lang": "ru",
   "start_url": "/",
   "display": "browser",
-  "background_color": "#071210",
-  "theme_color": "#071210",
+  "background_color": "#11121b",
+  "theme_color": "#11121b",
   "icons": [
     {
       "src": "/assets/icons/favicon-32.png",
