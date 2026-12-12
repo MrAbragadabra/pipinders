@@ -8,11 +8,22 @@
 }
 .landscape, .scene, .landscape::after, .cabin { position: absolute; inset: 0; }
 .landscape { overflow: hidden; z-index: -1; }
-.scene {
-  width: max(100%, 1296px);
-  left: auto;
-  background: var(--world) center / 100% 100% no-repeat;
+.scene { --anchor: 50%; }
+/* The cabin and fox use the painting's coordinates, even when its edges are cropped. */
+.terrain {
+  position: absolute;
+  height: 100%;
+  min-width: 100%;
+  aspect-ratio: 12 / 5;
+  left: var(--anchor);
+  transform: translateX(calc(-1 * var(--anchor)));
 }
+.terrain > img, .hovering { position: absolute; inset: 0; width: 100%; height: 100%; }
+.terrain.fallback { background: var(--world) center / cover; }
+.terrain.fallback .fox { display: none; }
+.hero-copy, .party, .landscape::after { pointer-events: none; }
+.hero-copy > * { pointer-events: auto; }
+.hero-copy .actions, .hero-copy .intro { width: fit-content; }
 .landscape::after {
   content: "";
   background: linear-gradient(90deg, #040d28c7, #040e2970 26%, transparent 46%);
@@ -34,12 +45,88 @@
   isolation: isolate;
 }
 .party img { display: block; width: 100%; height: auto; }
-.party::after {
+.hovering::after {
   content: "";
   position: absolute;
   inset: 0;
   background: radial-gradient(circle at 22.4% 34.8%, #ffcd6982, #ff93264d 5%, transparent 13%);
   mix-blend-mode: screen;
+}
+.hovering { isolation: isolate; }
+.party .tentacle {
+  position: absolute;
+  z-index: -1;
+  width: 36%;
+  top: 72%;
+  left: 35%;
+  transform-origin: 50% 20%;
+}
+.party .near { transform-origin: 66% 20%; }
+.party .far { transform-origin: 20% 20%; }
+.party .lantern {
+  position: absolute;
+  z-index: -1;
+  width: 12%;
+  top: 20%;
+  left: 17%;
+  transform-origin: 52% 13%;
+}
+
+.fox {
+  position: absolute;
+  width: 5.6%;
+  aspect-ratio: 168 / 132;
+  left: 43.5%;
+  top: 72%;
+  transform: translate(-50%, -50%);
+  touch-action: manipulation;
+}
+.fox::before {
+  content: "";
+  position: absolute;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.fox-route, .fox-sprite { display: block; position: absolute; inset: 0; }
+.fox-route::before {
+  content: "";
+  position: absolute;
+  inset: 77% 21% 0 8%;
+  background: radial-gradient(ellipse, #280e34aa, transparent 70%);
+}
+.fox-sprite { background: url(/assets/images/fox.webp) left center / 900% 100% repeat-x; }
+.fox:hover .fox-sprite { filter: brightness(1.13); }
+@keyframes fox-trip {
+  0% { transform: translate(0,0) scale(-1,1); }
+  33% { transform: translate(147%,-108%) scale(-.55,.55); opacity: 1; }
+  39%, 55% { transform: translate(161%,-111%) scale(-.45,.45); opacity: 0; }
+  56% { transform: translate(161%,-111%) scale(.45); opacity: 0; }
+  62% { transform: translate(147%,-108%) scale(.55); opacity: 1; }
+  100% { transform: translate(0,0) scale(1); }
+}
+@keyframes gallop { from { background-position-x: 12.5%; } to { background-position-x: 112.5%; } }
+@keyframes float-flight {
+  0%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-1.6%) rotate(-.8deg); }
+  75% { transform: translateY(1.4%) rotate(.7deg); }
+}
+@keyframes drift { from { transform: rotate(-7deg); } to { transform: rotate(6deg); } }
+@keyframes flicker { from { opacity: .63; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .hovering { animation: float-flight 6s ease-in-out 1.65s infinite; }
+  .hovering::after { animation: flicker 1.7s ease-in-out infinite alternate; }
+  .party .lantern { animation: drift 1.65s ease-in-out infinite alternate; }
+  .party .tentacle { animation: drift 2.2s ease-in-out infinite alternate; }
+  .party .middle { animation-delay: -.85s; }
+  .party .far { animation-delay: -1.65s; }
+  .fox.running .fox-route { animation: fox-trip 3.2s linear; }
+  .fox.running .fox-sprite { animation: gallop .42s steps(8) infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fox.turned .fox-route { transform: scaleX(-1); }
 }
 .hero-copy { padding: 66px 0 58px; }
 .version { display: flex; align-items: center; gap: .65em; font: clamp(14px,1.1vw,21px) var(--pixel); text-shadow: 0 2px #101327; }
@@ -104,7 +191,7 @@
   .hero-copy { width: 84%; }
 }
 @media (max-width: 1295px) {
-  .scene { width: 100%; background-size: cover; background-position: 29% center; }
+  .scene { --anchor: 29%; }
   .party { height: min(94%, 43vw); top: 50%; transform: translate(-50%, -50%); }
   .landscape::after { background: linear-gradient(90deg,#050c28bb,#07133169 36%,transparent 55%); }
 }
@@ -112,7 +199,7 @@
   .hero { min-height: 480px; }
   .hero h1 { font-size: 7.9vw; }
   .intro { font-size: 16px; max-width: 41vw; }
-  .scene { background-position: 33% center; }
+  .scene { --anchor: 33%; }
   .party { height: 44vw; left: 76%; }
   .winter-effects-controls { right: 1%; }
   .winter-toggle { width: 34px; }
@@ -122,9 +209,9 @@
   .winter-toggle svg { width: 20px; }
   .hero { min-height: 0; display: block; background: #0a1631; }
   .landscape { position: relative; height: clamp(215px,62vw,390px); }
-  .scene { width: 100%; height: 100%; right: 0; background-position: 84% center; }
+  .scene { --anchor: 84%; }
   .party { height: 90%; left: 66%; top: 52%; }
-  .cabin { transform: translateX(-17%); }
+  .hero-copy > * { margin-inline: auto; }
   .landscape::after { background: linear-gradient(transparent 78%, #0a1631 100%); }
   .hero-copy { padding: 5px 0 54px; text-align: center; }
   .hero h1 { display: flex; gap: .22em; font-size: min(10vw,62px); margin: .38em auto .45em; }

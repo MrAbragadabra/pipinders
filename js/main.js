@@ -1,13 +1,16 @@
 'use strict';
 
-// On slow connections keep the lantern and its riders together until the image loads.
-const riders = document.querySelector('.party img');
-if (riders && !riders.complete) {
-  const party = riders.parentElement;
+// Start the entrance once the whole rig is ready. Keep the original render as a fallback.
+const party = document.querySelector('.party');
+if (party) {
+  const parts = [...party.querySelectorAll('img')];
   party.classList.add('waiting');
-  const startFlight = () => party.classList.remove('waiting');
-  riders.addEventListener('load', startFlight, { once: true });
-  riders.addEventListener('error', () => party.remove(), { once: true });
+  Promise.all(parts.map(part => part.decode())).catch(() => {
+    const still = new Image();
+    still.alt = '';
+    still.src = '/assets/images/players.webp?v=2';
+    party.querySelector('.hovering').replaceChildren(still);
+  }).finally(() => party.classList.remove('waiting'));
 }
 
 const shareButton = document.getElementById('shareButton');

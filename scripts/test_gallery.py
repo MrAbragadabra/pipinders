@@ -15,7 +15,7 @@ class GalleryTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.addCleanup(self.temp.cleanup)
-        for name in ('index.html', 'gallery.html', 'privacy.html', 'consent.html', 'CNAME'):
+        for name in ('index.html', '404.html', 'gallery.html', 'privacy.html', 'consent.html', 'CNAME'):
             (self.root / name).touch()
         for season in ('season-1', 'season-2'):
             (self.root / 'gallery' / season).mkdir(parents=True)

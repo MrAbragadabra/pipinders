@@ -35,7 +35,7 @@
   <script src="/js/theme.js?v=2"></script>
   <link rel="preload" href="/assets/fonts/Pipinders.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="/css/base.css?v=11">
-  <link rel="stylesheet" href="/css/world.css?v=12">
+  <link rel="stylesheet" href="/css/world.css?v=13">
   <link rel="stylesheet" href="/css/home.css?v=10">
   <script type="application/ld+json">
     {
@@ -49,10 +49,10 @@
   </script>
   <script src="./js/form-config.js?v=4" defer></script>
   <script src="/js/gallery-image.js" defer></script>
-  <script src="./js/main.js?v=7" defer></script>
+  <script src="./js/main.js?v=8" defer></script>
   <script src="./js/countdown.js?v=1" defer></script>
   <script src="./js/application.js?v=1" defer></script>
-  <script src="/js/world.js?v=1" defer></script>
+  <script src="/js/world.js?v=2" defer></script>
   <script src="/js/theme-runtime.js?v=2" defer></script>
 </head>
 <body class="index-page">
@@ -79,14 +79,26 @@
           <div class="winter-bulbs" id="winter-bulbs" role="group" aria-label="Лампочки гирлянды"></div>
         </div>
         </template>
-      <div class="landscape" aria-hidden="true">
+      <div class="landscape">
         <div class="scene" data-world-art>
-          <div class="cabin"></div>
-          <div class="party">
-            <img src="/assets/images/players.webp?v=2" width="1800" height="1350" fetchpriority="high" alt="">
+          <div class="terrain">
+            <div class="cabin"></div>
+            <button type="button" class="fox" aria-label="Поиграть с лисой">
+              <span class="fox-route"><span class="fox-sprite"></span></span>
+            </button>
+          </div>
+          <div class="party" aria-hidden="true">
+            <div class="hovering">
+              <img src="/assets/images/flight/riders.webp" width="1800" height="1350" fetchpriority="high" alt="">
+              <img class="tentacle near" src="/assets/images/flight/tendrils-0.webp" alt="">
+              <img class="tentacle middle" src="/assets/images/flight/tendrils-1.webp" alt="">
+              <img class="tentacle far" src="/assets/images/flight/tendrils-2.webp" alt="">
+              <img class="lantern" src="/assets/images/flight/lantern.webp" alt="">
+            </div>
           </div>
         </div>
       </div>
+      <noscript><style>.terrain { background: var(--world) center / cover; } .fox { display: none; }</style></noscript>
       <div class="hero-copy wrap">
         <p class="version"><img src="/assets/icons/block.svg" width="27" height="29" alt="">Minecraft Java Edition <span>26.3</span></p>
         <h1 id="hero-title"><span id="snowy-word">ТРЕТИЙ<template data-winter><canvas id="title-snow" class="title-snow" aria-hidden="true"></canvas></template></span> <span class="gold">СЕЗОН</span></h1>
