@@ -18,7 +18,7 @@
   background: linear-gradient(90deg, #040d28c7, #040e2970 26%, transparent 46%);
 }
 .cabin {
-  background: radial-gradient(ellipse 11% 22% at 63% 52%, #ff942888, transparent);
+  background: radial-gradient(ellipse 9% 17% at 50% 58%, #ff942888, transparent);
   mix-blend-mode: screen;
   opacity: 0;
 }
@@ -26,20 +26,19 @@
 [data-dayphase="dawn"] .cabin { opacity: .5; }
 .party {
   position: absolute;
-  width: 53%;
-  top: -1.5%;
-  right: 2.2%;
+  height: 94%;
+  aspect-ratio: 4 / 3;
+  top: 3%;
+  left: 75%;
+  transform: translateX(-50%);
   isolation: isolate;
 }
 .party img { display: block; width: 100%; height: auto; }
-.party::before, .party::after { content: ""; position: absolute; inset: 0; }
-.party::before {
-  z-index: -1;
-  background: radial-gradient(ellipse 22% 4.5% at 40% 95%, #111142aa, transparent),
-    radial-gradient(ellipse 16% 3% at 73% 84%, #111142a6, transparent);
-}
 .party::after {
-  background: radial-gradient(circle at 20% 49%, #ffd36888, #ff932655 6%, transparent 15%);
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 22.4% 34.8%, #ffcd6982, #ff93264d 5%, transparent 13%);
   mix-blend-mode: screen;
 }
 .hero-copy { padding: 66px 0 58px; }
@@ -105,16 +104,16 @@
   .hero-copy { width: 84%; }
 }
 @media (max-width: 1295px) {
-  .scene { width: 100%; background-size: cover; background-position: 54% center; }
-  .party { top: auto; bottom: 6%; width: 56%; right: 0; }
+  .scene { width: 100%; background-size: cover; background-position: 29% center; }
+  .party { height: min(94%, 43vw); top: 50%; transform: translate(-50%, -50%); }
   .landscape::after { background: linear-gradient(90deg,#050c28bb,#07133169 36%,transparent 55%); }
 }
 @media (max-width: 990px) {
   .hero { min-height: 480px; }
   .hero h1 { font-size: 7.9vw; }
   .intro { font-size: 16px; max-width: 41vw; }
-  .scene { background-position: 48% center; }
-  .party { bottom: 7%; width: 61%; }
+  .scene { background-position: 33% center; }
+  .party { height: 44vw; left: 76%; }
   .winter-effects-controls { right: 1%; }
   .winter-toggle { width: 34px; }
 }
@@ -123,8 +122,9 @@
   .winter-toggle svg { width: 20px; }
   .hero { min-height: 0; display: block; background: #0a1631; }
   .landscape { position: relative; height: clamp(215px,62vw,390px); }
-  .scene { width: 150%; height: 100%; right: 0; background-position: right; }
-  .party { width: 55%; bottom: 3%; right: 0; }
+  .scene { width: 100%; height: 100%; right: 0; background-position: 84% center; }
+  .party { height: 90%; left: 66%; top: 52%; }
+  .cabin { transform: translateX(-17%); }
   .landscape::after { background: linear-gradient(transparent 78%, #0a1631 100%); }
   .hero-copy { padding: 5px 0 54px; text-align: center; }
   .hero h1 { display: flex; gap: .22em; font-size: min(10vw,62px); margin: .38em auto .45em; }
