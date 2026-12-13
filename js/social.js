@@ -12,19 +12,19 @@ const node = (tag, text, cls = '') => {
 
 export function awardsView(data, vanilla) {
   const tabs = new Map(data.categories.map(t => [t.root, { ...t, count: 0 }]));
-  const list = data.achievements.map(a => {
+  const list = [...data.achievements.map(a => ({...a, locked:false})), ...(data.catalog || []).map(a => ({...a, locked:true}))].map(a => {
     const path = a.id.replace(/^minecraft:/, '');
     const key = a.root || 'unclassified';
     if (!tabs.has(key)) tabs.set(key, { title: 'Без категории', count: 0 });
     const tab = tabs.get(key);
-    tab.count++;
+    if (!a.locked) tab.count++;
     const name = a.title && !a.title.startsWith('advancements.') ? a.title :
       vanilla[path] || path.split('/').pop().replaceAll('_', ' ');
     return { ...a, key, name, tab: tab.title };
   });
   const select = $('category');
   const previous = select.value;
-  select.replaceChildren(new Option('Все категории · ' + list.length, ''));
+  select.replaceChildren(new Option('Все категории · ' + data.achievements.length, ''));
   for (const [id, tab] of tabs) {
     const progress = tab.count + (tab.total ? ' / ' + tab.total : '');
     select.add(new Option(tab.title + ' · ' + progress, id));
@@ -33,7 +33,7 @@ export function awardsView(data, vanilla) {
   const render = () => {
     const query = $('findAward').value.trim().toLowerCase();
     const rare = $('rare').getAttribute('aria-pressed') === 'true';
-    const results = list.filter(a => (!select.value || select.value === a.key) && a.name.toLowerCase().includes(query));
+    const results = list.filter(a => ($('showLocked').checked || !a.locked) && (!select.value || select.value === a.key) && a.name.toLowerCase().includes(query));
     results.sort((a,b) => (rare ? a.holders - b.holders : a.tab.localeCompare(b.tab, 'ru')) ||
       a.name.localeCompare(b.name, 'ru'));
     $('rarityInfo').textContent = 'Показано ' + results.length +
@@ -42,6 +42,7 @@ export function awardsView(data, vanilla) {
       const percent = data.participants ? a.holders / data.participants * 100 : 0;
       const card = node('article', '', 'award');
       card.title = a.id;
+      if (a.locked) card.classList.add('unearned');
       const footer = node('div', '', 'rarity');
       footer.append(node('span', a.holders + ' из ' + data.participants),
         node('strong', data.participants ? number(percent) + '%' : '—'));
@@ -50,12 +51,12 @@ export function awardsView(data, vanilla) {
       bar.value = a.holders;
       bar.setAttribute('aria-label', 'Доля игроков');
       const tier = !data.participants ? 'Нет данных' : percent >= 50 ? 'Обычное' : percent >= 25 ? 'Необычное' : percent >= 10 ? 'Редкое' : percent >= 5 ? 'Эпическое' : 'Легендарное';
-      card.append(node('small', a.tab), node('b', a.name), node('small', tier), footer, bar);
+      card.append(node('small', a.tab), node('b', a.name), node('small', (a.locked ? 'Не получено · ' : '') + tier), footer, bar);
       return card;
     });
     $('awards').replaceChildren(...cards.length ? cards : [node('p', 'Подходящих достижений пока нет.')]);
   };
-  select.onchange = $('findAward').oninput = render;
+  select.onchange = $('findAward').oninput = $('showLocked').onchange = render;
   $('rare').onclick = () => {
     $('rare').setAttribute('aria-pressed', $('rare').getAttribute('aria-pressed') !== 'true');
     render();
