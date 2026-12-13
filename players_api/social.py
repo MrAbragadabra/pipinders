@@ -2,6 +2,7 @@
 import json
 from threading import Lock
 import time
+from time import monotonic
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query
@@ -167,7 +168,7 @@ class RankingCache:
     def scores(self, db, season, metric):
         key = (season, metric)
         with self.lock:
-            now = time.monotonic()
+            now = monotonic()
             cached = self.entries.get(key)
             if cached is None or now - cached[0] >= 300:
                 rows = db.execute("""SELECT owner,
