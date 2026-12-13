@@ -128,3 +128,156 @@ class Profiles(unittest.TestCase):
         for _ in range(10):
             self.assertEqual(self.api.post("/v1/login", json={"code": "INVALID"}).status_code, 401)
         self.assertEqual(self.api.post("/v1/login", json={"code": "INVALID"}).status_code, 429)
+
+    def admins(self):
+        return [dict(self.a, id=uid, name="Admin_" + str(i)) for i, uid in enumerate(sorted(service.ADMINS))]
+
+    def test_profile_owner_cover_and_admin_deletion(self):
+        other = self.client()
+        admin = self.client()
+        self.login(self.api, self.a)
+        self.login(other, self.b)
+        self.login(admin, self.admins()[0])
+        key = self.api.post("/v1/photos", content=self.raw).json()["id"]
+        self.assertEqual(other.post("/v1/me", json={"cover": key}).status_code, 422)
+        self.api.post("/v1/me", json={"title": "Гроза криперов", "cover": key}).raise_for_status()
+        self.assertEqual(self.api.post("/v1/me", json={"admin": True}).status_code, 422)
+        self.assertEqual(self.api.post("/v1/me", json={"title": "<script>"}).status_code, 422)
+        url = "/v1/players/" + self.a["id"]
+        self.assertEqual(other.get(url).json()["cover"], key)
+        admin.delete("/v1/photos/" + key).raise_for_status()
+        self.assertIsNone(other.get(url).json()["cover"])
+        self.assertEqual(other.get(url).json()["title"], "Гроза криперов")
+        self.assertEqual(admin.get("/v1/admin").json()["events"][0]["subject"], self.a["id"])
+
+    def test_admin_limits_and_upload_switch(self):
+        for player in self.admins():
+            admin = self.client()
+            self.login(admin, player)
+            photo = admin.post("/v1/photos", content=self.raw).json()["id"]
+            with self.store.db(True) as db:
+                db.execute("UPDATE photos SET size=? WHERE id=?", (QUOTA, photo))
+            admin.post("/v1/photos", content=self.raw).raise_for_status()
+            info = admin.get("/v1/players/" + player["id"]).json()
+            self.assertIsNone(info["limit"])
+            self.assertGreater(info["used"], QUOTA)
+        self.login(self.api, self.a)
+        self.assertEqual(self.api.get("/v1/players/" + self.a["id"]).json()["limit"], QUOTA)
+        admin.post("/v1/admin/settings", json={"uploads": False}).raise_for_status()
+        for user in (admin, self.api):
+            self.assertEqual(user.post("/v1/photos", content=self.raw).status_code, 403)
+            user.get("/v1/photos/" + photo).raise_for_status()
+        self.assertFalse(admin.get("/v1/admin").json()["settings"]["uploads"])
+        admin.post("/v1/admin/settings", json={"uploads": True}).raise_for_status()
+        self.api.post("/v1/photos", content=self.raw).raise_for_status()
+
+    def test_closed_mode_and_recovery(self):
+        admin, backup, guest = self.client(), self.client(), self.client()
+        self.login(self.api, self.a)
+        self.login(admin, self.admins()[0])
+        photo = self.api.post("/v1/photos", content=self.raw).json()["id"]
+        admin.post("/v1/admin/settings", json={"social": False}).raise_for_status()
+        for user in (self.api, guest):
+            self.assertEqual(user.get("/v1/players").json()["players"], [])
+            for url in ("/v1/players/" + self.a["id"], "/v1/photos/" + photo,
+                        "/v1/photos/" + photo + "?thumb=true", "/v1/ranking"):
+                self.assertEqual(user.get(url).status_code, 403)
+        self.assertEqual(self.api.post("/v1/me", json={"title": "Test"}).status_code, 403)
+        self.assertEqual(self.api.post("/v1/bridge/code", headers=BRIDGE, json=self.a).status_code, 403)
+        self.store.publish([service.Player(**self.b)])
+        self.assertFalse(guest.get("/v1/players").json()["social"])
+        self.login(backup, self.admins()[1])
+        backup.get("/v1/admin").raise_for_status()
+        self.assertEqual(backup.post("/v1/photos", content=self.raw).status_code, 403)
+        backup.post("/v1/admin/settings", json={"social": True}).raise_for_status()
+        guest.get("/v1/photos/" + photo).raise_for_status()
+        self.assertEqual(guest.get("/v1/players/" + self.b["id"]).status_code, 404)
+        self.assertFalse(guest.get("/v1/players").json()["fresh"])
+
+    def test_moderation_and_permissions(self):
+        admin, guest = self.client(), self.client()
+        self.login(admin, self.admins()[0])
+        self.login(self.api, self.a)
+        photo = self.api.post("/v1/photos", content=self.raw).json()["id"]
+        path = "/v1/admin/members/" + self.a["id"]
+        for user in (self.api, guest):
+            self.assertIn(user.get("/v1/admin").status_code, (401, 403))
+            self.assertIn(user.get("/v1/admin/photos").status_code, (401, 403))
+            self.assertIn(user.post("/v1/admin/settings", json={"social": False}).status_code, (401, 403))
+            self.assertIn(user.post(path, json={"hidden": True}).status_code, (401, 403))
+        self.assertEqual(admin.post("/v1/admin/members/" + self.admins()[0]["id"],
+                                    json={"hidden": True}).status_code, 409)
+        admin.post(path, json={"blocked": True, "locked": True, "title": "Рыбак"}).raise_for_status()
+        self.assertEqual(self.api.post("/v1/me", json={"title": "foo"}).status_code, 403)
+        self.assertEqual(self.api.post("/v1/photos", content=self.raw).status_code, 403)
+        admin.post(path, json={"hidden": True}).raise_for_status()
+        self.assertIsNone(self.api.get("/v1/players").json()["me"])
+        for url in ("/v1/photos/" + photo, "/v1/players/" + self.a["id"]):
+            self.assertEqual(guest.get(url).status_code, 404)
+            admin.get(url).raise_for_status()
+        self.assertEqual(admin.get("/v1/admin/photos?player=" + self.a["id"]).json()["photos"][0]["id"], photo)
+        self.assertNotIn(self.a["id"], [r["id"] for r in guest.get("/v1/ranking").json()])
+        admin.post(path, json={"hidden": False, "blocked": False, "locked": False}).raise_for_status()
+        self.login(self.api, self.a)
+        self.api.post("/v1/photos", content=self.raw).raise_for_status()
+
+    def test_rarity_real_tab_and_ties(self):
+        tab = "blazeandcave:mining/root"
+        award = dict(id="minecraft:story/mine_diamond", title="Diamonds!", root=tab)
+        a = dict(self.a, achievements=[award, award])
+        b = dict(self.b, achievements=[])
+        c = dict(self.b, name="Third", id=str(uuid4()), achievements=None)
+        payload = dict(players=[a, b, c], categories={tab: dict(title="Mining", total=135)})
+        self.api.post("/v1/bridge/snapshot", json=payload, headers=BRIDGE).raise_for_status()
+        data = self.api.get("/v1/players/" + a["id"]).json()
+        self.assertEqual(data["participants"], 2)
+        self.assertEqual(data["categories"][0]["title"], "Шахтёрское ремесло")
+        self.assertEqual(len(data["achievements"]), 1)
+        self.assertEqual(data["achievements"][0]["root"], tab)
+        self.assertEqual(data["achievements"][0]["holders"], 1)
+        self.assertEqual([x["score"] for x in self.api.get("/v1/ranking").json()], [1, 0])
+        for metric in ("ticks", "walkCm", "kills", "mobs", "jumps"):
+            self.assertEqual([x["rank"] for x in self.api.get("/v1/ranking?metric=" + metric).json()], [1,1,1])
+        self.assertEqual(self.api.get("/v1/ranking?metric=unknown").status_code, 422)
+
+    def test_initial_closed_production_and_saved_switches(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(service.os.environ, {
+            "PROFILE_DATA": root, "PIPINDERS_BRIDGE_TOKEN": TOKEN, "S3_BUCKET": "",
+            "PROFILE_START_CLOSED": "1",
+        }):
+            self.app = service.production()
+            self.api = self.client()
+            status = "/v1/bridge/status"
+            self.assertEqual(self.api.post(status, json={}).status_code, 403)
+            self.assertFalse(self.api.post(status, json={}, headers=BRIDGE).json()["social"])
+            self.login(self.api, self.admins()[1])
+            self.api.post("/v1/admin/settings", json={"social": True, "uploads": False}).raise_for_status()
+            self.app = service.production()
+            after = self.client()
+            self.assertTrue(after.post(status, json={}, headers=BRIDGE).json()["social"])
+            self.assertFalse(after.get("/v1/players").json()["uploads"])
+
+    def test_rarity_invalidated_when_profile_hidden_or_award_revoked(self):
+        admin = self.admins()[0]
+        self.login(self.api, admin)
+        self.store.publish([service.Player(**self.b)])
+        url = "/v1/players/" + admin["id"]
+        self.assertEqual(self.api.get(url).json()["achievements"][0]["holders"], 2)
+        self.store.publish([service.Player(**dict(self.b, achievements=[]))])
+        self.assertEqual(self.api.get(url).json()["achievements"][0]["holders"], 1)
+        self.api.post("/v1/admin/members/" + self.b["id"], json={"hidden": True}).raise_for_status()
+        self.assertEqual(self.api.get(url).json()["participants"], 1)
+
+    def test_switch_during_upload(self):
+        self.login(self.api, self.a)
+        original = self.store.storage.put
+
+        def pause(key, data):
+            original(key, data)
+            with self.store.db(True) as db:
+                db.execute("UPDATE settings SET uploads=0")
+
+        with patch.object(self.store.storage, "put", side_effect=pause):
+            self.assertEqual(self.api.post("/v1/photos", content=self.raw).status_code, 403)
+        self.assertEqual(list(self.store.storage.path.iterdir()), [])
+        self.assertEqual(self.api.get("/v1/players/" + self.a["id"]).json()["used"], 0)

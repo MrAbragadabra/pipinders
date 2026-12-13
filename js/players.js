@@ -1,8 +1,11 @@
+import { awardsView, community } from './social.js';
 import { head } from './heads.js';
 
 const $ = id => document.getElementById(id);
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const api = local ? '' : 'https://api.pipinders.ru';
+const pages = community({ request, api, refresh });
+let enabled = true, administrator = false;
 const mobile = matchMedia('(max-width: 800px)');
 const world = { overworld: 'Верхний мир', nether: 'Незер', end: 'Энд', other: 'Другой мир' };
 const titles = {
@@ -38,6 +41,8 @@ async function request(path, method = 'GET', body) {
   const result = await response.json().catch(() => null);
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     if (response.status === 401 && path !== '/v1/login') refresh();
+    if (response.status === 422 && Array.isArray(result?.detail)) throw Error('Проверь текст. Допустимы буквы, цифры и обычные знаки препинания.');
+    if (response.status === 413) throw Error(result?.detail || 'Один снимок должен быть не больше 100 МБ.');
     throw Error(typeof result?.detail === 'string' ? result.detail : 'Не удалось выполнить запрос.');
   }
   return result;
@@ -80,13 +85,13 @@ function identity() {
 function selectTab(awards) {
   $('galleryTab').setAttribute('aria-pressed', !awards);
   $('awardsTab').setAttribute('aria-pressed', awards);
-  $('awards').hidden = !awards;
+  $('achievements').hidden = !awards;
   $('gallery').hidden = awards;
 }
 $('awardsTab').onclick = () => selectTab(true);
 $('galleryTab').onclick = () => selectTab(false);
 
-function renderDetails() {
+function renderDetails(previous) {
   const { stats: s, photos, achievements, used, limit } = details;
   const min = Math.floor(s.ticks / 1200);
   const metrics = [
@@ -102,37 +107,44 @@ function renderDetails() {
   }));
   $('galleryTab').querySelector('span').textContent = photos.length;
   $('awardsTab').querySelector('span').textContent = achievements.length;
-  $('manage').hidden = me !== selected || !limit;
+  $('titleText').textContent = details.title;
+  $('titleText').hidden = !details.title;
+  $('cover').hidden = !details.cover;
+  if (details.cover) {
+    const src = api + '/v1/photos/' + details.cover + '?thumb=true';
+    if ($('cover').getAttribute('src') !== src) $('cover').src = src;
+  } else $('cover').removeAttribute('src');
+  $('customize').hidden = !details.canEdit;
+  $('clearCover').hidden = !details.cover;
+  $('manage').hidden = me !== selected || used === undefined;
   if (!$('manage').hidden) {
-    $('usage').textContent = mb(used) + ' из ' + mb(limit) + ' МБ';
-    $('quota').max = limit;
+    $('usage').textContent = mb(used) + (limit === null ? ' МБ · без лимита' : ' из ' + mb(limit) + ' МБ');
+    $('quota').hidden = limit === null;
+    $('quota').max = limit || 1;
     $('quota').value = used;
+    $('add').disabled = uploading || !details.canUpload;
+    $('uploadHint').textContent = details.canUpload ?
+      'Снимки видны всем. До 100 МБ на файл. Открой снимок, чтобы сделать его обложкой.' :
+      'Загрузка скриншотов отключена.';
   }
-  $('photos').replaceChildren(...photos.map(({ id }, i) => {
-    const button = element('button', '');
-    const image = new Image();
-    image.loading = 'lazy';
-    image.alt = 'Скриншот ' + (i + 1);
-    image.src = api + '/v1/photos/' + id + '?thumb=true';
-    button.append(image);
-    button.onclick = () => {
-      index = i;
-      showPhoto();
-      $('viewer').showModal();
-    };
-    return button;
-  }));
-  if (!photos.length) $('photos').append(element('p', 'Скриншотов пока нет.'));
-  $('awards').replaceChildren(...achievements.map(({ id: key, title }) => {
-    const path = key.replace(/^minecraft:/, '');
-    const item = element('div', '');
-    const [branch, name] = [path.split('/')[0], path.split('/').pop()];
-    item.append(element('b', titles[path] || (title && !title.startsWith('advancements.') ? title : name.replaceAll('_', ' '))),
-      element('small', titles[branch + '/root'] || branch));
-    item.title = key;
-    return item;
-  }));
-  if (!achievements.length) $('awards').append(element('p', 'Достижений пока нет.'));
+  if (JSON.stringify(previous?.photos) !== JSON.stringify(photos)) {
+    $('photos').replaceChildren(...photos.map(({ id }, i) => {
+      const button = element('button', '');
+      const image = new Image();
+      image.loading = 'lazy';
+      image.alt = 'Скриншот ' + (i + 1);
+      image.src = api + '/v1/photos/' + id + '?thumb=true';
+      button.append(image);
+      button.onclick = () => {
+        index = i;
+        showPhoto();
+        $('viewer').showModal();
+      };
+      return button;
+    }));
+    if (!photos.length) $('photos').append(element('p', 'Скриншотов пока нет.'));
+  }
+  awardsView(details, titles);
   $('content').hidden = false;
 }
 
@@ -147,9 +159,10 @@ async function loadDetails() {
       $('status').textContent = '';
       return;
     }
+    const previous = details;
     details = data;
     $('status').textContent = '';
-    renderDetails();
+    renderDetails(previous);
   } catch (error) {
     if (seq === version) $('status').textContent = error.message;
   }
@@ -157,10 +170,49 @@ async function loadDetails() {
 
 function route(force = false) {
   const id = location.hash.slice(1);
+  const unavailable = !enabled && !administrator;
+  const panel = id === 'admin' && administrator;
+  const rating = id === 'rating' && !unavailable;
+  $('panel').hidden = !panel;
+  $('rating').hidden = !rating;
+  $('profiles').hidden = panel || rating || unavailable;
+  $('paused').hidden = enabled;
+  $('panelLink').hidden = !administrator;
+  $('ratingLink').hidden = $('profilesLink').hidden = unavailable;
+  for (const [link, active] of [['panelLink', panel], ['ratingLink',rating], ['profilesLink',!panel && !rating]]) {
+    if (active) $(link).setAttribute('aria-current','page');
+    else $(link).removeAttribute('aria-current');
+  }
+  if (panel || rating || unavailable) {
+    selected = null;
+    details = null;
+    version++;
+    $('viewer').close();
+    $('titleDialog').close();
+    $('content').hidden = true;
+    if (panel && !$('panel').inert) pages.admin();
+    if (rating) pages.rating();
+    if (unavailable) {
+      $('roster').replaceChildren();
+      $('ranking').replaceChildren();
+      $('photos').replaceChildren();
+      $('awards').replaceChildren();
+      $('cover').removeAttribute('src');
+    }
+    document.title = (panel ? 'Управление' : rating ? 'Рейтинг' : 'Игроки') + ' | PIPINDERS';
+    return;
+  }
   const match = id ? players.find(p => p.id === id) :
     !mobile.matches && (current() || players.find(p => p.id === me) || players.find(p => p.dimension && p.photos) || players.find(p => p.dimension) || players[0]);
   const changed = selected !== match?.id;
   if (changed || force) {
+    $('cover').hidden = $('titleText').hidden = $('customize').hidden = true;
+    $('cover').removeAttribute('src');
+    $('category').value = $('findAward').value = '';
+    $('titleDialog').close();
+    $('titleText').textContent = '';
+    $('photos').replaceChildren();
+    $('awards').replaceChildren();
     $('viewer').close();
     selected = match?.id;
     details = null;
@@ -188,7 +240,10 @@ async function refresh() {
   try {
     const data = await request('/v1/players');
     if (seq !== listing) return;
-    const changed = me !== data.me;
+    const changed = me !== data.me || administrator !== data.admin || enabled !== data.social;
+    if (administrator && !data.admin) pages.reset();
+    administrator = data.admin;
+    enabled = data.social;
 
     const oldList = JSON.stringify(players);
     const oldFresh = fresh;
@@ -197,15 +252,17 @@ async function refresh() {
       Number(b.admin) - Number(a.admin) || b.photos - a.photos);
     $('network').hidden = true;
     $('signin').disabled = false;
-    $('signin').textContent = me ? 'Мой профиль' : 'Войти в профиль';
+    $('signin').textContent = me && (enabled || administrator) ? 'Мой профиль' : 'Войти в профиль';
     $('signout').hidden = !me;
-    $('demo').hidden = $('sample').hidden = !(local && data.demo);
+    $('demoUser').hidden = $('demo').hidden = $('sample').hidden = !(local && data.demo);
     $('online').textContent = fresh ? 'В сети ' + players.filter(p => p.dimension).length + ' из ' + players.length
       : 'Нет свежих данных об онлайне';
+    if (!enabled) $('online').textContent = 'Раздел временно закрыт';
     $('online').classList.toggle('active', fresh);
     $('live').disabled = !fresh;
     if (!fresh) filter(false);
     if (!changed && oldFresh === fresh && oldList === JSON.stringify(players)) {
+      if (!$('rating').hidden) pages.rating();
       if (selected && !$('viewer').open && !uploading) loadDetails();
     } else route(changed);
   } catch (error) {
@@ -242,12 +299,12 @@ $('share').onclick = async () => {
 };
 
 $('signin').onclick = () => {
-  if (me) { location.hash = me; return; }
+  if (me && (enabled || administrator)) { location.hash = me; return; }
   $('code').value = $('loginStatus').textContent = '';
   $('auth').showModal();
 };
 $('sample').onclick = async () => {
-  try { $('code').value = (await request('/demo/code', 'POST')).code; }
+  try { $('code').value = (await request('/demo/code?account=' + $('demoUser').value, 'POST')).code; }
   catch (error) { $('loginStatus').textContent = error.message; }
 };
 $('login').onsubmit = async event => {
@@ -257,7 +314,7 @@ $('login').onsubmit = async event => {
   try {
     const result = await request('/v1/login', 'POST', { code: $('code').value });
     $('auth').close();
-    location.hash = result.id;
+    location.hash = enabled ? result.id : 'admin';
     await refresh();
   } catch (error) { $('loginStatus').textContent = error.message; }
   finally { submit.disabled = false; }
@@ -265,6 +322,12 @@ $('login').onsubmit = async event => {
 $('signout').onclick = async () => {
   try {
     await request('/v1/logout', 'POST');
+    pages.reset();
+    administrator = false;
+    $('panel').hidden = $('panelLink').hidden = true;
+    $('viewer').close();
+    $('customize').hidden = true;
+    if (location.hash === '#admin') location.hash = '';
     me = null;
     $('manage').hidden = $('signout').hidden = true;
     $('signin').textContent = 'Войти в профиль';
@@ -281,9 +344,10 @@ $('files').onchange = async () => {
   uploading = $('add').disabled = true;
   let count = 0;
   try {
-    let remaining = details.limit - details.used;
+    let remaining = (details.limit ?? Infinity) - details.used;
     for (const file of files) {
       if (uid !== me || selected !== uid) break;
+      if (file.size > 104857600) throw Error('Один файл должен быть не больше 100 МБ.');
       if (file.size > remaining) throw Error('Не хватает места в галерее.');
       $('uploadStatus').textContent = 'Загрузка ' + (count + 1) + ' из ' + files.length + '…';
       await request('/v1/photos', 'POST', file);
@@ -304,7 +368,9 @@ function showPhoto(delta = 0) {
   index = (index + delta + list.length) % list.length;
   $('image').src = api + '/v1/photos/' + list[index].id;
   $('counter').textContent = (index + 1) + ' / ' + list.length;
-  $('remove').hidden = me !== selected;
+  $('remove').hidden = me !== selected && !administrator;
+  $('pin').hidden = !details.canEdit;
+  $('pin').textContent = list[index].id === details.cover ? 'Снять обложку' : 'На обложку';
   $('prev').hidden = $('next').hidden = list.length < 2;
   $('photoStatus').textContent = '';
 }
@@ -325,6 +391,18 @@ $('remove').onclick = async () => {
     loadDetails();
   } catch (error) { $('photoStatus').textContent = error.message; }
   finally { $('remove').disabled = false; }
+};
+async function customize(payload) {
+  await request('/v1/me', 'POST', payload);
+  $('viewer').close();
+  await loadDetails();
+}
+$('editTitle').onclick = () => pages.titleDialog(details.title, current().name, title => customize({title}));
+$('clearCover').onclick = () => customize({cover:null}).catch(error => { $('status').textContent = error.message; });
+$('pin').onclick = async () => {
+  const key = details.photos[index].id;
+  try { await customize({cover:details.cover === key ? null : key}); }
+  catch (error) { $('photoStatus').textContent = error.message; }
 };
 document.querySelectorAll('.close').forEach(button => button.onclick = () => button.closest('dialog').close());
 refresh();

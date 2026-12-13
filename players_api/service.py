@@ -16,12 +16,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, NonNegativeInt
 from starlette.concurrency import run_in_threadpool
 
+from . import social
 from .media import Local, QUOTA, S3, encode
+from .social import ADMINS
 
-ADMINS = {
-    "38ee3bf3-bcb3-42eb-93e2-5b9d9f706356",  # MrAbragadabra
-    "932f9347-3fa2-4e48-8993-777dcd2c36f7",  # MIKKUT
-}
 SESSION = 30 * 86400
 STALE = 45
 
@@ -35,7 +33,13 @@ class Stats(BaseModel):
     kills: NonNegativeInt
 
 
+class Category(BaseModel):
+    title: str
+    total: NonNegativeInt
+
+
 class Award(BaseModel):
+    root: str = ""
     id: str
     title: str
 
@@ -65,6 +69,7 @@ class Player(BaseModel):
 
 class Snapshot(BaseModel):
     players: list[Player]
+    categories: dict[str, Category] | None = None
 
 
 def digest(value):
@@ -72,10 +77,11 @@ def digest(value):
 
 
 class Directory:
-    def __init__(self, path, storage):
+    def __init__(self, path, storage, *, start_closed=False):
         self.path = path
         self.storage = storage
         self.labels = translations()
+        self.rarity = social.Rarity()
         with self.db() as db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -88,7 +94,8 @@ class Directory:
                     id TEXT PRIMARY KEY, owner TEXT, size INTEGER, created INTEGER, state TEXT);
                 CREATE INDEX IF NOT EXISTS gallery ON photos(owner, state, created);
                 CREATE TABLE IF NOT EXISTS attempts(ip TEXT PRIMARY KEY, start INTEGER, n INTEGER);
-            """)
+            """ + social.SCHEMA)
+            db.execute("INSERT OR IGNORE INTO settings VALUES(1,?,1)", (not start_closed,))
 
     @contextmanager
     def db(self, write=False):
@@ -106,10 +113,12 @@ class Directory:
         # A compact heartbeat omits awards. An explicit empty list clears revoked awards.
         awards = None
         if player.achievements is not None:
+            unique = {a.id: a for a in player.achievements}
             awards = json.dumps([
-                {"id": a.id, "title": self.labels.get(a.title, a.title)}
-                for a in player.achievements
+                {"id": a.id, "title": self.labels.get(a.title, a.title), "root": a.root}
+                for a in unique.values()
             ], ensure_ascii=False)
+        db.execute("INSERT OR IGNORE INTO members(id) VALUES(?)", (str(player.id),))
         db.execute("""INSERT INTO players VALUES(?,?,?,?,?,?)
                       ON CONFLICT(id) DO UPDATE SET name=excluded.name, texture=excluded.texture,
                       dimension=excluded.dimension, stats=excluded.stats,
@@ -117,16 +126,27 @@ class Directory:
                    (str(player.id), player.name, player.texture, player.dimension,
                     player.stats.model_dump_json(), awards))
 
-    def publish(self, batch):
+    def publish(self, batch, categories=None):
         with self.db(True) as db:
+            if not social.settings(db)["social"]:
+                return False
+            if categories is not None:
+                db.execute("DELETE FROM categories")
+                db.executemany("INSERT INTO categories VALUES(?,?,?)", [
+                    (root, self.labels.get(tab.title, tab.title), tab.total)
+                    for root, tab in categories.items()
+                ])
             db.execute("UPDATE players SET dimension=NULL WHERE dimension IS NOT NULL")
             for player in batch:
                 self.save(db, player)
             db.execute("INSERT OR REPLACE INTO heartbeat VALUES(1,?)", (time.time(),))
 
+        return True
+
     def issue(self, player):
         code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(10))
         with self.db(True) as db:
+            social.visible(db, str(player.id), str(player.id))
             self.save(db, player)
             db.execute("DELETE FROM codes WHERE expires<=?", (time.time(),))
             db.execute("INSERT OR REPLACE INTO codes VALUES(?,?,?)",
@@ -145,6 +165,7 @@ class Directory:
             row = db.execute("DELETE FROM codes WHERE hash=? AND expires>? RETURNING owner",
                              (digest(code), now)).fetchone()
             if row:
+                social.visible(db, row[0], row[0])
                 db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
                 db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), row[0], now + SESSION))
         if not row:
@@ -170,14 +191,19 @@ class Directory:
         key = str(uuid4())
         # Reserve bytes before network I/O, even across workers and simultaneous uploads.
         with self.db(True) as db:
-            if self.used(db, owner) + size > QUOTA:
+            social.allow_upload(db, owner)
+            if owner not in ADMINS and self.used(db, owner) + size > QUOTA:
                 raise HTTPException(413, "Не хватает места. Лимит галереи — 100 МБ.")
             db.execute("INSERT INTO photos VALUES(?,?,?,?,'pending')", (key, owner, size, time.time()))
         try:
             self.storage.put(key, full)
             self.storage.put(key + "-thumb", thumb)
             with self.db(True) as db:
+                social.allow_upload(db, owner)
                 db.execute("UPDATE photos SET state='ready' WHERE id=?", (key,))
+        except HTTPException:
+            self.remove_objects(key)
+            raise
         except Exception:
             self.remove_objects(key)
             raise HTTPException(503, "Не удалось сохранить снимок. Попробуй позже.") from None
@@ -224,7 +250,11 @@ def create(directory, origin, secret, *, demo=False):
             elif request.headers.get("origin") != origin:
                 return Response(status_code=403)
             if request.method == "POST":
-                limit = QUOTA if path == "/v1/photos" else (4096 if path == "/v1/login" else 8*1024**2)
+                limit = 4096
+                if path == "/v1/photos":
+                    limit = QUOTA
+                elif path in ("/v1/bridge/snapshot", "/v1/bridge/code"):
+                    limit = 32 * 1024**2
                 length = request.headers.get("content-length", "")
                 if not length.isdecimal() or len(length) > 10 or int(length) > limit:
                     return Response(status_code=413)
@@ -241,10 +271,16 @@ def create(directory, origin, secret, *, demo=False):
             raise HTTPException(401, "Войди через Minecraft.")
         return uid
 
+    social.register(app, store, viewer, owner)
+
     @app.post("/v1/bridge/snapshot")
     def snapshot(payload: Snapshot):
-        store.publish(payload.players)
-        return {"ok": True}
+        return {"ok": True, "social": store.publish(payload.players, payload.categories)}
+
+    @app.post("/v1/bridge/status")
+    def bridge_status():
+        with store.db() as db:
+            return {"social": social.settings(db)["social"]}
 
     @app.post("/v1/bridge/code")
     def code(player: Player):
@@ -267,31 +303,46 @@ def create(directory, origin, secret, *, demo=False):
     @app.get("/v1/players")
     def players(me=Depends(viewer)):
         with store.db() as db:
+            flags = social.settings(db)
+            result = dict(me=me, admin=me in ADMINS, fresh=False, players=[], demo=demo, **flags)
+            if not flags["social"] and me not in ADMINS:
+                return result
             beat = db.execute("SELECT at FROM heartbeat").fetchone()
             fresh = bool(beat and time.time() - beat[0] < STALE)
-            rows = db.execute("""SELECT id,name,texture,dimension,
-                                 (SELECT count(*) FROM photos WHERE owner=players.id AND state='ready') photos
-                                 FROM players ORDER BY name COLLATE NOCASE""")
-            result = [dict(dict(row), admin=row["id"] in ADMINS,
-                           dimension=row["dimension"] if fresh else None) for row in rows]
-            return dict(me=me, fresh=fresh, players=result, demo=demo)
+            rows = db.execute("""SELECT p.id,p.name,p.texture,p.dimension,m.title,
+                                 (SELECT count(*) FROM photos WHERE owner=p.id AND state='ready') photos
+                                 FROM players p JOIN members m ON m.id=p.id WHERE NOT hidden
+                                 ORDER BY name COLLATE NOCASE""")
+            result["fresh"] = fresh
+            result["players"] = [dict(dict(row), admin=row["id"] in ADMINS,
+                                      dimension=row["dimension"] if fresh else None) for row in rows]
+            return result
 
     @app.get("/v1/players/{uid}")
     def details(uid: UUID, me=Depends(viewer)):
         key = str(uid)
         with store.db() as db:
-            row = db.execute("SELECT stats,awards FROM players WHERE id=?", (key,)).fetchone()
+            db.execute("BEGIN")
+            social.visible(db, me, key)
+            row = db.execute("""SELECT stats,awards,title,cover,locked,blocked
+                                FROM players JOIN members USING(id) WHERE id=?""", (key,)).fetchone()
             if not row:
                 raise HTTPException(404, "Игрок не найден.")
-            data = dict(stats=json.loads(row[0]), achievements=json.loads(row[1] or "[]"))
+            data = dict(stats=json.loads(row["stats"]), title=row["title"], cover=row["cover"],
+                        **social.achievements(db, row["awards"], store.rarity))
             data["photos"] = [dict(p) for p in db.execute(
                 "SELECT id,created FROM photos WHERE owner=? AND state='ready' ORDER BY created DESC", (key,))]
             if key == me:
-                data.update(used=store.used(db, key), limit=QUOTA)
+                flags = social.settings(db)
+                data.update(used=store.used(db, key), limit=None if me in ADMINS else QUOTA,
+                            canEdit=flags["social"] and not row["locked"],
+                            canUpload=flags["social"] and flags["uploads"] and not row["blocked"])
             return data
 
     @app.post("/v1/photos")
     async def upload(request: Request, uid=Depends(owner)):
+        with store.db() as db:
+            social.allow_upload(db, uid)
         if upload_slots.locked():
             raise HTTPException(429, "Загрузка занята. Попробуй через несколько секунд.")
         async with upload_slots:
@@ -303,21 +354,27 @@ def create(directory, origin, secret, *, demo=False):
             return await run_in_threadpool(store.upload, uid, data)
 
     @app.get("/v1/photos/{photo}")
-    def photo(photo: UUID, thumb: bool = False):
+    def photo(photo: UUID, thumb: bool = False, me=Depends(viewer)):
         key = str(photo)
         with store.db() as db:
-            if not db.execute("SELECT 1 FROM photos WHERE id=? AND state='ready'", (key,)).fetchone():
+            row = db.execute("SELECT owner FROM photos WHERE id=? AND state='ready'", (key,)).fetchone()
+            if not row:
                 raise HTTPException(404)
-        return Response(store.storage.get(key + ("-thumb" if thumb else "")), media_type="image/webp",
-                        headers={"Cache-Control": "private, max-age=60"})
+            social.visible(db, me, row["owner"])
+        return Response(store.storage.get(key + ("-thumb" if thumb else "")), media_type="image/webp")
 
     @app.delete("/v1/photos/{photo}")
     def delete(photo: UUID, uid=Depends(owner)):
         key = str(photo)
         with store.db(True) as db:
-            if not db.execute("""UPDATE photos SET state='deleting'
-                                 WHERE id=? AND owner=? AND state='ready'""", (key, uid)).rowcount:
+            social.visible(db, uid, uid)
+            row = db.execute("SELECT owner FROM photos WHERE id=? AND state='ready'", (key,)).fetchone()
+            if not row or (uid != row["owner"] and uid not in ADMINS):
                 raise HTTPException(404, "Снимок не найден.")
+            db.execute("UPDATE photos SET state='deleting' WHERE id=?", (key,))
+            db.execute("UPDATE members SET cover=NULL WHERE cover=?", (key,))
+            if uid in ADMINS:
+                social.audit(db, uid, "Удалён снимок " + key[:8], row["owner"])
         store.remove_objects(key)
         return {"ok": True}
 
@@ -330,7 +387,8 @@ def production():
         raise ValueError("PROFILE_DATA must be outside the website")
     root.mkdir(exist_ok=True, parents=True)
     bucket = os.getenv("S3_BUCKET")
-    store = Directory(root / "players.db", S3(bucket) if bucket else Local(root / "media"))
+    store = Directory(root / "players.db", S3(bucket) if bucket else Local(root / "media"),
+                      start_closed=os.getenv("PROFILE_START_CLOSED", "1") == "1")
     store.cleanup()
     return create(store, os.getenv("SITE_ORIGIN", "https://pipinders.ru"),
                   os.environ["PIPINDERS_BRIDGE_TOKEN"])
