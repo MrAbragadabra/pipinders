@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://textures.minecraft.net https://api.pipinders.ru; connect-src 'self' https://api.pipinders.ru; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Игроки | PIPINDERS</title>
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <script src="/js/theme.js?v=2"></script>
+  <link rel="stylesheet" href="/css/base.css?v=12">
+  <link rel="stylesheet" href="/css/players.css?v=1">
+  <script src="/js/theme-runtime.js?v=2" defer></script>
+  <script src="/js/gallery-image.js?v=3" defer></script>
+  <script type="module" src="/js/players.js?v=1"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержанию</a>
+  <header class="site-header">
+    <nav aria-label="Основное меню">
+      <a href="/#about">О сервере</a>
+      <a href="/#rules">Правила</a>
+      <a class="brand" href="/" aria-label="PIPINDERS — на главную"><span>PIPI</span>NDERS</a>
+      <a href="/players.html" aria-current="page">Игроки</a>
+      <a href="/gallery.html">Летопись</a>
+      <a href="/#apply">Заявка</a>
+    </nav>
+  </header>
+  <main id="main">
+    <div class="mast">
+      <div class="container">
+        <div>
+          <h1>ИГРОКИ</h1>
+          <p id="online" role="status">Обновляем список…</p>
+        </div>
+        <div class="account">
+          <button id="signin" class="action" disabled>Войти в профиль</button>
+          <button id="signout" class="subtle" hidden>Выйти</button>
+        </div>
+      </div>
+    </div>
+    <div class="container">
+      <p id="demo" hidden>Деморежим · Статистика и онлайн вымышлены. Скриншоты взяты из летописи.</p>
+      <p id="network" role="alert" hidden></p>
+      <div class="layout">
+        <aside aria-label="Игроки сервера">
+          <input type="search" id="search" placeholder="Поиск по нику" aria-label="Поиск по нику" maxlength="16">
+          <div class="filters">
+            <button id="all" aria-pressed="true">Все</button>
+            <button id="live" aria-pressed="false">В сети</button>
+          </div>
+          <div id="roster"></div>
+        </aside>
+        <section id="profile" aria-label="Профиль игрока" tabindex="-1" hidden>
+          <button class="back subtle" id="back">← Все игроки</button>
+          <div class="identity">
+            <div id="portrait"></div>
+            <div class="details">
+              <small id="role"></small>
+              <h2 id="nick"></h2>
+              <div id="presence"></div>
+            </div>
+            <button id="share" aria-label="Скопировать ссылку на профиль" title="Скопировать ссылку">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 10V7l4-4h8v8l-4 4h-3M10 9H7l-4 4v8h8l4-4v-3M8 16l8-8"/></svg>
+            </button>
+          </div>
+          <div id="status" role="status"></div>
+          <div id="content" hidden>
+            <div id="stats"></div>
+            <div class="tabs">
+              <button id="galleryTab" aria-pressed="true">Галерея <span></span></button>
+              <button id="awardsTab" aria-pressed="false">Достижения <span></span></button>
+            </div>
+            <div id="gallery">
+              <div id="manage" hidden>
+                <div><label for="quota" id="usage"></label><progress id="quota"></progress></div>
+                <input type="file" id="files" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                <button class="action" id="add">+ Добавить</button>
+                <small>Снимки видны всем. Проверь, что в чате и на экране нет личных данных.</small>
+              </div>
+              <div id="uploadStatus" role="status"></div>
+              <div id="photos"></div>
+            </div>
+            <div id="awards" hidden></div>
+          </div>
+        </section>
+        <p id="empty" hidden>Выбери игрока, чтобы открыть его профиль.</p>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <a href="/">© PIPINDERS 2026</a>
+    <a href="/gallery.html">Летопись</a>
+    <a href="/privacy.html">Политика данных</a>
+    <label class="theme-picker" hidden><span>ТЕМА</span><select aria-label="Оформление сайта" data-theme-picker><option value="auto">Авто</option><option value="overworld">Overworld</option><option value="winter">Зима</option></select></label>
+  </footer>
+  <dialog id="auth" aria-labelledby="loginTitle">
+    <button class="close" aria-label="Закрыть">×</button>
+    <h3 id="loginTitle">Вход через Minecraft</h3>
+    <p>Зайди на сервер PIPINDERS и введи <strong>/pprofile</strong>. Скопируй код из чата. Он действует 5 минут.</p>
+    <form id="login">
+      <input id="code" aria-label="Код из игры" placeholder="Код из игры" maxlength="10" minlength="10" required autocomplete="one-time-code" autofocus>
+      <button class="action">Войти</button>
+    </form>
+    <button class="subtle" id="sample" hidden>Получить тестовый код</button>
+    <p id="loginStatus" role="alert"></p>
+  </dialog>
+  <dialog id="viewer" aria-label="Просмотр скриншотов">
+    <button class="close" aria-label="Закрыть">×</button>
+    <div id="stage">
+      <button id="prev" aria-label="Предыдущий скриншот">‹</button>
+      <img id="image" alt="Скриншот игрока">
+      <button id="next" aria-label="Следующий скриншот">›</button>
+    </div>
+    <div class="caption"><span id="counter"></span><button id="remove" hidden>Удалить снимок</button></div>
+    <p id="photoStatus" role="alert"></p>
+  </dialog>
+</body>
+</html>

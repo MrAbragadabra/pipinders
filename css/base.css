@@ -42,7 +42,7 @@ h3 { font: 400 21px/1.3 var(--pixel); }
 .site-header { position: relative; z-index: 3; background: #101117; box-shadow: 0 4px #07091480; }
 .site-header nav {
   display: grid;
-  grid-template-columns: 1fr auto auto auto 1fr;
+  grid-template-columns: 1fr auto auto auto auto 1fr;
   align-items: center;
   gap: clamp(18px, 2.4vw, 46px);
   height: clamp(76px, 5.9vw, 102px);
@@ -82,7 +82,7 @@ h3 { font: 400 21px/1.3 var(--pixel); }
   .site-header nav { gap: 18px; font-size: 13px; }
 }
 @media (max-width: 760px) {
-  .site-header nav { grid-template-columns: repeat(4,auto); height: auto; justify-content: space-evenly; gap: 0; padding: 1px 0 3px; font-size: clamp(11px,3.35vw,15px); }
+  .site-header nav { grid-template-columns: repeat(5,auto); height: auto; justify-content: space-evenly; gap: 0; padding: 1px 0 3px; font-size: clamp(10px,2.95vw,15px); }
   .site-header .brand { grid-area: 1 / 1 / 2 / -1; justify-self: center; font-size: clamp(29px,7vw,37px); margin: 2px 0 0; }
   .site-header a { padding-block: 9px; }
   .site-footer { font-size: 14px; gap: 14px 20px; }

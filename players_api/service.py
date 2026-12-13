@@ -1,0 +1,336 @@
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import secrets
+import sqlite3
+import time
+from zipfile import ZipFile
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, NonNegativeInt
+from starlette.concurrency import run_in_threadpool
+
+from .media import Local, QUOTA, S3, encode
+
+ADMINS = {
+    "38ee3bf3-bcb3-42eb-93e2-5b9d9f706356",  # MrAbragadabra
+    "932f9347-3fa2-4e48-8993-777dcd2c36f7",  # MIKKUT
+}
+SESSION = 30 * 86400
+STALE = 45
+
+
+class Stats(BaseModel):
+    ticks: NonNegativeInt
+    walkCm: NonNegativeInt
+    jumps: NonNegativeInt
+    deaths: NonNegativeInt
+    mobs: NonNegativeInt
+    kills: NonNegativeInt
+
+
+class Award(BaseModel):
+    id: str
+    title: str
+
+
+def translations():
+    # The included BACAP resource pack uses one JSON pair per line with # comments.
+    pack = Path(__file__).resolve().parents[1] / "resources/BACAP.zip"
+    if not pack.exists():
+        return {}
+    with ZipFile(pack) as archive:
+        lines = archive.read("assets/minecraft/lang/ru_ru.json").decode("utf-8-sig").splitlines()
+    result = {}
+    for line in lines:
+        if line.strip().startswith('"'):
+            result.update(json.loads("{" + line.strip().rstrip(",") + "}"))
+    return result
+
+
+class Player(BaseModel):
+    id: UUID
+    name: str = Field(pattern=r"^[a-zA-Z0-9_]{1,16}$")
+    texture: str = Field(default="", pattern=r"^([0-9a-f]{40,64})?$")
+    dimension: str | None = Field(default=None, pattern=r"^(overworld|nether|end|other)$")
+    stats: Stats
+    achievements: list[Award] | None = Field(default=None, max_length=8192)
+
+
+class Snapshot(BaseModel):
+    players: list[Player]
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class Directory:
+    def __init__(self, path, storage):
+        self.path = path
+        self.storage = storage
+        self.labels = translations()
+        with self.db() as db:
+            db.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS players(
+                    id TEXT PRIMARY KEY, name TEXT, texture TEXT, dimension TEXT, stats TEXT, awards TEXT);
+                CREATE TABLE IF NOT EXISTS heartbeat(id INTEGER PRIMARY KEY, at INTEGER);
+                CREATE TABLE IF NOT EXISTS codes(hash TEXT PRIMARY KEY, owner TEXT UNIQUE, expires INTEGER);
+                CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, owner TEXT, expires INTEGER);
+                CREATE TABLE IF NOT EXISTS photos(
+                    id TEXT PRIMARY KEY, owner TEXT, size INTEGER, created INTEGER, state TEXT);
+                CREATE INDEX IF NOT EXISTS gallery ON photos(owner, state, created);
+                CREATE TABLE IF NOT EXISTS attempts(ip TEXT PRIMARY KEY, start INTEGER, n INTEGER);
+            """)
+
+    @contextmanager
+    def db(self, write=False):
+        db = sqlite3.connect(self.path, timeout=8)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                if write:
+                    db.execute("BEGIN IMMEDIATE")
+                yield db
+        finally:
+            db.close()
+
+    def save(self, db, player):
+        # A compact heartbeat omits awards. An explicit empty list clears revoked awards.
+        awards = None
+        if player.achievements is not None:
+            awards = json.dumps([
+                {"id": a.id, "title": self.labels.get(a.title, a.title)}
+                for a in player.achievements
+            ], ensure_ascii=False)
+        db.execute("""INSERT INTO players VALUES(?,?,?,?,?,?)
+                      ON CONFLICT(id) DO UPDATE SET name=excluded.name, texture=excluded.texture,
+                      dimension=excluded.dimension, stats=excluded.stats,
+                      awards=COALESCE(excluded.awards, players.awards)""",
+                   (str(player.id), player.name, player.texture, player.dimension,
+                    player.stats.model_dump_json(), awards))
+
+    def publish(self, batch):
+        with self.db(True) as db:
+            db.execute("UPDATE players SET dimension=NULL WHERE dimension IS NOT NULL")
+            for player in batch:
+                self.save(db, player)
+            db.execute("INSERT OR REPLACE INTO heartbeat VALUES(1,?)", (time.time(),))
+
+    def issue(self, player):
+        code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(10))
+        with self.db(True) as db:
+            self.save(db, player)
+            db.execute("DELETE FROM codes WHERE expires<=?", (time.time(),))
+            db.execute("INSERT OR REPLACE INTO codes VALUES(?,?,?)",
+                       (digest(code), str(player.id), time.time() + 300))
+        return {"code": code}
+
+    def redeem(self, ip, code):
+        now = time.time()
+        token = secrets.token_urlsafe(32)
+        with self.db(True) as db:
+            db.execute("DELETE FROM attempts WHERE start<=?", (now - 60,))
+            db.execute("""INSERT INTO attempts VALUES(?,?,1)
+                          ON CONFLICT(ip) DO UPDATE SET n=n+1""", (digest(ip), now))
+            if db.execute("SELECT n FROM attempts WHERE ip=?", (digest(ip),)).fetchone()[0] > 10:
+                raise HTTPException(429, "Слишком много попыток. Попробуй через минуту.")
+            row = db.execute("DELETE FROM codes WHERE hash=? AND expires>? RETURNING owner",
+                             (digest(code), now)).fetchone()
+            if row:
+                db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
+                db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), row[0], now + SESSION))
+        if not row:
+            raise HTTPException(401, "Код неверный или устарел. Получи новый через /pprofile.")
+        return token, row[0]
+
+    def viewer(self, token):
+        if not token:
+            return None
+        with self.db() as db:
+            row = db.execute("SELECT owner FROM sessions WHERE hash=? AND expires>?",
+                             (digest(token), time.time())).fetchone()
+            return row[0] if row else None
+
+    @staticmethod
+    def used(db, owner):
+        return db.execute("""SELECT COALESCE(SUM(size),0) FROM photos
+                             WHERE owner=? AND state!='deleting'""", (owner,)).fetchone()[0]
+
+    def upload(self, owner, raw):
+        full, thumb = encode(raw)
+        size = max(len(raw), len(full))
+        key = str(uuid4())
+        # Reserve bytes before network I/O, even across workers and simultaneous uploads.
+        with self.db(True) as db:
+            if self.used(db, owner) + size > QUOTA:
+                raise HTTPException(413, "Не хватает места. Лимит галереи — 100 МБ.")
+            db.execute("INSERT INTO photos VALUES(?,?,?,?,'pending')", (key, owner, size, time.time()))
+        try:
+            self.storage.put(key, full)
+            self.storage.put(key + "-thumb", thumb)
+            with self.db(True) as db:
+                db.execute("UPDATE photos SET state='ready' WHERE id=?", (key,))
+        except Exception:
+            self.remove_objects(key)
+            raise HTTPException(503, "Не удалось сохранить снимок. Попробуй позже.") from None
+        return {"id": key}
+
+    def remove_objects(self, key):
+        with self.db(True) as db:
+            db.execute("UPDATE photos SET state='deleting' WHERE id=?", (key,))
+        try:
+            self.storage.delete(key)
+            self.storage.delete(key + "-thumb")
+        except Exception:
+            logging.exception("Pending storage cleanup for %s", key)
+            return
+        with self.db(True) as db:
+            db.execute("DELETE FROM photos WHERE id=?", (key,))
+
+    def cleanup(self):
+        with self.db() as db:
+            keys = db.execute("""SELECT id FROM photos WHERE state='deleting'
+                                 OR (state='pending' AND created<?)""", (time.time() - 3600,)).fetchall()
+        for row in keys:
+            self.remove_objects(row[0])
+
+
+def create(directory, origin, secret, *, demo=False):
+    if len(secret) < 32 or (not demo and not origin.startswith("https://")):
+        raise ValueError("Check site origin and bridge secret")
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(CORSMiddleware, allow_origins=[origin], allow_credentials=True,
+                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
+    cookie = "pp_demo" if demo else "__Host-pp"
+    store = directory
+    upload_slots = asyncio.Semaphore(2)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        path = request.url.path
+        if request.method in ("POST", "DELETE"):
+            if path.startswith("/v1/bridge/"):
+                auth = request.headers.get("authorization", "")
+                if not secrets.compare_digest(auth.encode(), ("Bearer " + secret).encode()):
+                    return Response(status_code=403)
+            elif request.headers.get("origin") != origin:
+                return Response(status_code=403)
+            if request.method == "POST":
+                limit = QUOTA if path == "/v1/photos" else (4096 if path == "/v1/login" else 8*1024**2)
+                length = request.headers.get("content-length", "")
+                if not length.isdecimal() or len(length) > 10 or int(length) > limit:
+                    return Response(status_code=413)
+        response = await call_next(request)
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    def viewer(request: Request):
+        return store.viewer(request.cookies.get(cookie))
+
+    def owner(uid=Depends(viewer)):
+        if not uid:
+            raise HTTPException(401, "Войди через Minecraft.")
+        return uid
+
+    @app.post("/v1/bridge/snapshot")
+    def snapshot(payload: Snapshot):
+        store.publish(payload.players)
+        return {"ok": True}
+
+    @app.post("/v1/bridge/code")
+    def code(player: Player):
+        return store.issue(player)
+
+    @app.post("/v1/login")
+    def login(payload: dict[str, str], request: Request, response: Response):
+        token, uid = store.redeem(request.client.host, payload.get("code", "").strip().upper())
+        response.set_cookie(cookie, token, max_age=SESSION, httponly=True,
+                            secure=not demo, samesite="strict", path="/")
+        return {"id": uid}
+
+    @app.post("/v1/logout")
+    def logout(request: Request, response: Response):
+        with store.db(True) as db:
+            db.execute("DELETE FROM sessions WHERE hash=?", (digest(request.cookies.get(cookie, "")),))
+        response.delete_cookie(cookie, secure=not demo, httponly=True, samesite="strict")
+        return {"ok": True}
+
+    @app.get("/v1/players")
+    def players(me=Depends(viewer)):
+        with store.db() as db:
+            beat = db.execute("SELECT at FROM heartbeat").fetchone()
+            fresh = bool(beat and time.time() - beat[0] < STALE)
+            rows = db.execute("""SELECT id,name,texture,dimension,
+                                 (SELECT count(*) FROM photos WHERE owner=players.id AND state='ready') photos
+                                 FROM players ORDER BY name COLLATE NOCASE""")
+            result = [dict(dict(row), admin=row["id"] in ADMINS,
+                           dimension=row["dimension"] if fresh else None) for row in rows]
+            return dict(me=me, fresh=fresh, players=result, demo=demo)
+
+    @app.get("/v1/players/{uid}")
+    def details(uid: UUID, me=Depends(viewer)):
+        key = str(uid)
+        with store.db() as db:
+            row = db.execute("SELECT stats,awards FROM players WHERE id=?", (key,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Игрок не найден.")
+            data = dict(stats=json.loads(row[0]), achievements=json.loads(row[1] or "[]"))
+            data["photos"] = [dict(p) for p in db.execute(
+                "SELECT id,created FROM photos WHERE owner=? AND state='ready' ORDER BY created DESC", (key,))]
+            if key == me:
+                data.update(used=store.used(db, key), limit=QUOTA)
+            return data
+
+    @app.post("/v1/photos")
+    async def upload(request: Request, uid=Depends(owner)):
+        if upload_slots.locked():
+            raise HTTPException(429, "Загрузка занята. Попробуй через несколько секунд.")
+        async with upload_slots:
+            data = bytearray()
+            async for chunk in request.stream():
+                if len(data) + len(chunk) > QUOTA:
+                    raise HTTPException(413, "Снимок больше 100 МБ.")
+                data.extend(chunk)
+            return await run_in_threadpool(store.upload, uid, data)
+
+    @app.get("/v1/photos/{photo}")
+    def photo(photo: UUID, thumb: bool = False):
+        key = str(photo)
+        with store.db() as db:
+            if not db.execute("SELECT 1 FROM photos WHERE id=? AND state='ready'", (key,)).fetchone():
+                raise HTTPException(404)
+        return Response(store.storage.get(key + ("-thumb" if thumb else "")), media_type="image/webp",
+                        headers={"Cache-Control": "private, max-age=60"})
+
+    @app.delete("/v1/photos/{photo}")
+    def delete(photo: UUID, uid=Depends(owner)):
+        key = str(photo)
+        with store.db(True) as db:
+            if not db.execute("""UPDATE photos SET state='deleting'
+                                 WHERE id=? AND owner=? AND state='ready'""", (key, uid)).rowcount:
+                raise HTTPException(404, "Снимок не найден.")
+        store.remove_objects(key)
+        return {"ok": True}
+
+    return app
+
+
+def production():
+    root = Path(os.environ["PROFILE_DATA"]).resolve()
+    if root.is_relative_to(Path(__file__).resolve().parents[1]):
+        raise ValueError("PROFILE_DATA must be outside the website")
+    root.mkdir(exist_ok=True, parents=True)
+    bucket = os.getenv("S3_BUCKET")
+    store = Directory(root / "players.db", S3(bucket) if bucket else Local(root / "media"))
+    store.cleanup()
+    return create(store, os.getenv("SITE_ORIGIN", "https://pipinders.ru"),
+                  os.environ["PIPINDERS_BRIDGE_TOKEN"])
