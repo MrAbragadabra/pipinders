@@ -257,3 +257,6 @@ summary { cursor:pointer; }
   .tools { grid-template-columns:1fr; }
   .tools input { min-height:42px; }
 }
+
+/* Locked public advancements remain readable but visually distinct. */
+.award.unearned { opacity: .68; border-style: dashed; }
