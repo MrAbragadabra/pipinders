@@ -281,3 +281,68 @@ class Profiles(unittest.TestCase):
             self.assertEqual(self.api.post("/v1/photos", content=self.raw).status_code, 403)
         self.assertEqual(list(self.store.storage.path.iterdir()), [])
         self.assertEqual(self.api.get("/v1/players/" + self.a["id"]).json()["used"], 0)
+
+    def test_quota_override_and_admin_exemption(self):
+        admin = self.client()
+        self.login(admin, self.admins()[0])
+        self.login(self.api, self.a)
+        member = "/v1/admin/members/" + self.a["id"]
+        self.assertEqual(self.api.post(member, json={"quota_bytes": 1}).status_code, 403)
+        self.assertEqual(admin.post(member, json={"quota_bytes": True}).status_code, 422)
+        admin.post("/v1/admin/settings", json={"default_quota_bytes": 0}).raise_for_status()
+        self.assertEqual(self.api.post("/v1/photos", content=self.raw).status_code, 413)
+        admin.post("/v1/photos", content=self.raw).raise_for_status()
+        admin.post(member, json={"quota_bytes": QUOTA}).raise_for_status()
+        self.api.post("/v1/photos", content=self.raw).raise_for_status()
+        admin.post(member, json={"quota_bytes": None}).raise_for_status()
+        self.assertEqual(self.api.get("/v1/players/" + self.a["id"]).json()["limit"], 0)
+        self.assertEqual(self.api.post("/v1/photos", content=self.raw).status_code, 413)
+        self.assertEqual(admin.post("/v1/admin/members/" + self.admins()[0]["id"],
+                                   json={"quota_bytes": 0}).status_code, 409)
+
+    def test_quarantine_restoration_and_quota(self):
+        admin, guest = self.client(), self.client()
+        self.login(admin, self.admins()[0])
+        self.login(self.api, self.a)
+        photo = self.api.post("/v1/photos", content=self.raw).json()["id"]
+        path = "/v1/photos/" + photo
+        self.api.post("/v1/me", json={"cover": photo}).raise_for_status()
+        admin.delete(path).raise_for_status()
+        self.assertEqual(guest.get(path).status_code, 404)
+        self.assertEqual(self.api.get(path).status_code, 404)
+        admin.get(path).raise_for_status()
+        self.assertEqual(len(list(self.store.storage.path.iterdir())), 2)
+        self.assertEqual(self.api.get("/v1/players/" + self.a["id"]).json()["used"], 0)
+        self.assertEqual(admin.get("/v1/admin/photos?quarantined=true").json()["photos"][0]["id"], photo)
+        restore = "/v1/admin/photos/" + photo + "/restore"
+        self.assertEqual(self.api.post(restore, json={}).status_code, 403)
+        member = "/v1/admin/members/" + self.a["id"]
+        admin.post(member, json={"quota_bytes": 0}).raise_for_status()
+        self.assertEqual(admin.post(restore, json={}).status_code, 409)
+        admin.post(member, json={"quota_bytes": None}).raise_for_status()
+        admin.post(restore, json={}).raise_for_status()
+        guest.get(path).raise_for_status()
+        self.assertIsNone(self.api.get("/v1/players/" + self.a["id"]).json()["cover"])
+        self.assertEqual(admin.post(restore, json={}).status_code, 404)
+
+    def test_schema_restart_preserves_existing_data(self):
+        self.login(self.api, self.a)
+        key = self.api.post("/v1/photos", content=self.raw).json()["id"]
+        reopened = service.Directory(self.store.path, self.store.storage)
+        with reopened.db() as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT id FROM photos").fetchone()[0], key)
+            self.assertGreater(db.execute("SELECT stored_bytes FROM photos").fetchone()[0], 0)
+        self.assertTrue(reopened.storage.get(key))
+
+    def test_cleanup_retries_deleting_but_never_purges_quarantine(self):
+        self.login(self.api, self.a)
+        admin = self.client()
+        self.login(admin, self.admins()[0])
+        photo = self.api.post("/v1/photos", content=self.raw).json()["id"]
+        admin.delete("/v1/photos/" + photo).raise_for_status()
+        self.store.cleanup()
+        self.assertTrue(self.store.storage.get(photo))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT state FROM photos WHERE id=?", (photo,)).fetchone()[0],
+                             "quarantined")
