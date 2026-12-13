@@ -79,6 +79,7 @@ async function loadReel() {
     frames.replaceChildren(...items);
   }
   step(0);
+  bindGallerySwipe(frames, step);
   reel.querySelectorAll('button').forEach((button, i) => button.addEventListener('click', () => step(i ? 1 : -1)));
   reel.hidden = false;
 }

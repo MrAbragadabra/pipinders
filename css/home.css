@@ -68,7 +68,7 @@
 .reel button:first-child { transform: rotate(180deg); }
 .reel button:hover { color: var(--gold); }
 .reel svg { width: 29px; height: 29px; }
-.frames { display: flex; align-items: center; justify-content: center; min-width: 0; width: 100%; }
+.frames { touch-action: pan-y pinch-zoom; display: flex; align-items: center; justify-content: center; min-width: 0; width: 100%; }
 .frames a { position: relative; width: 29%; border: 6px solid #fff; box-shadow: 0 8px 0 #06060b; }
 .frames a:first-child, .frames a:last-child { filter: brightness(.8); }
 .frames a:last-child span { left: auto; right: 0; }

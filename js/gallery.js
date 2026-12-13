@@ -16,7 +16,6 @@
   const pictures = { 'season-1': [], 'season-2': [] };
   let activeSeason = SEASONS[0];
   let activeIndex = 0;
-  let touchStart = null;
   function textForCount(count) { return `${count} ${count % 10 === 1 && count % 100 !== 11 ? 'КАДР' :
     (count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14)) ? 'КАДРА' : 'КАДРОВ'}`; }
 
@@ -66,18 +65,7 @@
     if (event.key === 'ArrowRight') { event.preventDefault(); step(1); }
     if (event.key === 'ArrowLeft') { event.preventDefault(); step(-1); }
   });
-  stage.addEventListener('touchstart', event => {
-    if (event.touches.length !== 1) return;
-    touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
-  }, { passive: true });
-  stage.addEventListener('touchcancel', () => { touchStart = null; }, { passive: true });
-  stage.addEventListener('touchend', event => {
-    if (!touchStart || event.changedTouches.length !== 1) { touchStart = null; return; }
-    const dx = event.changedTouches[0].clientX - touchStart.x;
-    const dy = event.changedTouches[0].clientY - touchStart.y;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) step(dx < 0 ? 1 : -1);
-    touchStart = null;
-  }, { passive: true });
+  bindGallerySwipe(stage, step);
 
   function makeCard(item, season, index) {
     const button = document.createElement('button');
