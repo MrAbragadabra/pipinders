@@ -5,7 +5,7 @@ import time
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 ADMINS = {
     "38ee3bf3-bcb3-42eb-93e2-5b9d9f706356",  # MrAbragadabra
@@ -45,17 +45,26 @@ class Moderation(ProfileEdit):
     hidden: StrictBool = False
     blocked: StrictBool = False
     locked: StrictBool = False
+    quota_bytes: StrictInt | None = Field(default=None, ge=0, le=10737418240)
 
 
 class Switches(BaseModel):
     model_config = ConfigDict(extra="forbid")
     social: StrictBool = True
     uploads: StrictBool = True
+    default_quota_bytes: StrictInt = Field(default=104857600, ge=0, le=10737418240)
 
 
 def settings(db):
-    row = db.execute("SELECT social,uploads FROM settings WHERE id=1").fetchone()
-    return dict(social=bool(row[0]), uploads=bool(row[1]))
+    row = db.execute("SELECT social,uploads,default_quota_bytes FROM settings WHERE id=1").fetchone()
+    return dict(social=bool(row[0]), uploads=bool(row[1]), default_quota_bytes=row[2])
+
+
+def quota(db, uid):
+    if uid in ADMINS:
+        return None
+    row = db.execute("SELECT quota_bytes FROM members WHERE id=?", (uid,)).fetchone()
+    return row[0] if row and row[0] is not None else settings(db)["default_quota_bytes"]
 
 
 def visible(db, viewer, target=None):
@@ -98,20 +107,25 @@ def edit(db, actor, target, payload, moderate=False):
             (changes["cover"], target)).fetchone():
         raise HTTPException(422, "Можно выбрать только снимок из этой галереи.")
     if moderate:
-        if target in ADMINS and any(changes.get(k) for k in ("hidden", "blocked", "locked")):
+        if target in ADMINS and (any(changes.get(k) for k in ("hidden", "blocked", "locked")) or
+                                 changes.get("quota_bytes") is not None):
             raise HTTPException(409, "Нельзя ограничить администратора.")
         if changes.get("hidden"):
             db.execute("DELETE FROM sessions WHERE owner=?", (target,))
             db.execute("DELETE FROM codes WHERE owner=?", (target,))
         labels = {"title": "Титул", "cover": "Обложка", "hidden": "Скрытие профиля",
-                  "blocked": "Запрет загрузки", "locked": "Блокировка оформления"}
+                  "blocked": "Запрет загрузки", "locked": "Блокировка оформления",
+                  "quota_bytes": "Персональная квота"}
         for key, value in changes.items():
             state = ("вкл." if value else "выкл.") if isinstance(value, bool) else (
                 "изменено" if value else "сброс")
-            audit(db, actor, labels[key] + " · " + state, target)
+            if key == "quota_bytes":
+                state = "по умолчанию" if value is None else str(value) + " байт"
+            if current[key] != value:
+                audit(db, actor, labels[key] + " · " + state, target)
     data = dict(current) | changes
     db.execute("""UPDATE members SET title=:title, cover=:cover, hidden=:hidden,
-                  blocked=:blocked, locked=:locked WHERE id=:id""", data)
+                  blocked=:blocked, locked=:locked, quota_bytes=:quota_bytes WHERE id=:id""", data)
 
 
 class Rarity:
@@ -176,22 +190,27 @@ def register(app, store, viewer, owner):
     @app.get("/v1/admin")
     def panel(uid=Depends(admin)):
         with store.db() as db:
-            members = [dict(row, admin=row["id"] in ADMINS) for row in db.execute("""
+            members = [dict(row, admin=row["id"] in ADMINS, limit=quota(db, row["id"])) for row in db.execute("""
                 SELECT m.*,p.name,COUNT(f.id) AS photos,coalesce(SUM(f.size),0) AS used
                 FROM members m JOIN players p ON p.id=m.id
                 LEFT JOIN photos f ON f.owner=m.id AND f.state='ready'
                 GROUP BY m.id ORDER BY p.name COLLATE NOCASE""")]
             events = [dict(row) for row in db.execute("""SELECT at, actor, subject, action
                            FROM moderation ORDER BY seq DESC LIMIT 50""")]
-            return dict(settings=settings(db), members=members, events=events)
+            storage = dict(db.execute("""SELECT COALESCE(SUM(stored_bytes),0) AS known_bytes,
+                COUNT(CASE WHEN stored_bytes IS NULL THEN 1 END) AS unknown_objects,
+                COUNT(CASE WHEN state='quarantined' THEN 1 END) AS quarantined,
+                COUNT(CASE WHEN state='pending' THEN 1 END) AS pending FROM photos""").fetchone())
+            return dict(settings=settings(db), members=members, events=events, storage=storage)
 
     @app.get("/v1/admin/photos")
-    def feed(player: UUID | None = None, offset: int = Query(0, ge=0), uid=Depends(admin)):
+    def feed(player: UUID | None = None, offset: int = Query(0, ge=0),
+             quarantined: bool = False, uid=Depends(admin)):
         with store.db() as db:
             key = str(player) if player else None
-            rows = db.execute("""SELECT id, owner, size, created FROM photos WHERE state='ready'
+            rows = db.execute("""SELECT id, owner, size, created, state, quarantined_at FROM photos WHERE state=?
                 AND (? IS NULL OR owner=?) ORDER BY created DESC,id LIMIT 25 OFFSET ?""",
-                (key, key, offset)).fetchall()
+                ("quarantined" if quarantined else "ready", key, key, offset)).fetchall()
             return dict(photos=[dict(row) for row in rows[:24]], more=len(rows) > 24)
 
     @app.post("/v1/admin/settings")
@@ -199,7 +218,9 @@ def register(app, store, viewer, owner):
         with store.db(True) as db:
             before = settings(db)
             after = before | payload.model_dump(exclude_unset=True)
-            db.execute("UPDATE settings SET social=:social,uploads=:uploads WHERE id=1", after)
+            db.execute("UPDATE settings SET social=:social,uploads=:uploads,default_quota_bytes=:default_quota_bytes WHERE id=1", after)
+            if before["default_quota_bytes"] != after["default_quota_bytes"]:
+                audit(db, uid, "Общая квота · " + str(after["default_quota_bytes"]) + " байт")
             if before["social"] != after["social"]:
                 db.execute("DELETE FROM heartbeat")
                 db.execute("UPDATE players SET dimension=NULL")
@@ -208,6 +229,20 @@ def register(app, store, viewer, owner):
                 if before[key] != after[key]:
                     audit(db, uid, label + (" · вкл." if after[key] else " · выкл."))
             return after
+
+    @app.post("/v1/admin/photos/{photo}/restore")
+    def restore(photo: UUID, uid=Depends(admin)):
+        key = str(photo)
+        with store.db(True) as db:
+            row = db.execute("SELECT owner,size FROM photos WHERE id=? AND state='quarantined'", (key,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Снимок не найден в карантине.")
+            limit = quota(db, row["owner"])
+            if limit is not None and store.used(db, row["owner"]) + row["size"] > limit:
+                raise HTTPException(409, "Недостаточно места для восстановления снимка.")
+            db.execute("UPDATE photos SET state='ready',quarantined_at=NULL WHERE id=?", (key,))
+            audit(db, uid, "Восстановлен снимок " + key[:8], row["owner"])
+        return {"ok": True}
 
     @app.post("/v1/admin/members/{player}")
     def moderate(player: UUID, payload: Moderation, uid=Depends(admin)):
