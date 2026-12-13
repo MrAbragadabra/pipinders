@@ -63,7 +63,7 @@ export function awardsView(data, vanilla) {
   render();
 }
 
-export function community({ request, api, refresh }) {
+export function community({ request, api, refresh, selectProfileSeason }) {
   let panel, offset = 0, feedId = 0, ratingId = 0;
   const member = () => panel?.members.find(m => m.id === $('member').value);
   const post = (path, body) => request(path, 'POST', body);
@@ -76,11 +76,19 @@ export function community({ request, api, refresh }) {
     const id = ++ratingId;
     const metric = $('metric').value;
     try {
-      const rows = await request('/v1/ranking?metric=' + metric);
+      const seasons = await request('/v1/seasons');
+      if (id !== ratingId || $('rating').hidden) return;
+      const picker = $('ratingSeason');
+      const previous = picker.value;
+      picker.replaceChildren(...seasons.seasons.map(s => new Option('Сезон ' + s.id + (s.id === seasons.active ? ' · текущий' : ''), s.id)));
+      picker.value = seasons.seasons.some(s => String(s.id) === previous) ? previous : String(seasons.active);
+      const chosen = picker.value;
+      const rows = await request('/v1/ranking?metric=' + metric + '&season=' + encodeURIComponent(chosen));
       if (id !== ratingId || $('rating').hidden) return;
       const links = rows.map(row => {
         const a = node('a', '', 'rank');
         a.href = '#' + row.id;
+        a.onclick = () => selectProfileSeason(chosen);
         a.dataset.place = row.rank;
         const label = node('span', '');
         label.append(node('b', row.name, row.admin ? 'rgb' : ''));
@@ -89,11 +97,12 @@ export function community({ request, api, refresh }) {
         return a;
       });
       $('ranking').replaceChildren(...links.length ? links : [node('p', 'Пока нет результатов.')]);
+      $('rankingUpdated').textContent = rows.length ? 'Обновлено: ' + new Date(rows[0].updatedAt * 1000).toLocaleString('ru-RU') + ' · раз в 5 минут' : '');
     } catch (error) {
-      if (id === ratingId) $('ranking').textContent = error.message;
+      if (id === ratingId) { $('ranking').textContent = error.message; $('rankingUpdated').textContent = ''; }
     }
   }
-  $('metric').onchange = rating;
+  $('metric').onchange = $('ratingSeason').onchange = rating;
 
   function titleDialog(title, name, save) {
     $('titleError').textContent = '';
