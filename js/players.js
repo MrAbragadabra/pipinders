@@ -4,7 +4,7 @@ import { head } from './heads.js';
 const $ = id => document.getElementById(id);
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const api = local ? '' : 'https://api.pipinders.ru';
-const pages = community({ request, api, refresh });
+const pages = community({ request, api, refresh, selectProfileSeason });
 let enabled = true, administrator = false;
 const mobile = matchMedia('(max-width: 800px)');
 const world = { overworld: 'Верхний мир', nether: 'Незер', end: 'Энд', other: 'Другой мир' };
@@ -20,6 +20,9 @@ const titles = {
 };
 let players = [], me, fresh, selected, details, onlineOnly = false, index = 0;
 let version = 0, listing = 0, uploading = false;
+let profileSeason = null;
+function selectProfileSeason(value) { profileSeason = value || null; }
+$('profileSeason').onchange = () => { selectProfileSeason($('profileSeason').value); if (selected) loadDetails(); };
 const number = n => n.toLocaleString('ru-RU');
 const mb = n => (n / 1048576).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 const current = () => players.find(p => p.id === selected);
@@ -41,7 +44,7 @@ async function request(path, method = 'GET', body) {
   const result = await response.json().catch(() => null);
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     if (response.status === 401 && path !== '/v1/login') refresh();
-    if (response.status === 422 && Array.isArray(result?.detail)) throw Error('Проверь текст. Допустимы буквы, цифры и обычные знаки препинания.');
+    if (response.status === 422 && Array.isArray(result?.detail)) throw Error('Проверь введённые данные.');
     if (response.status === 413) throw Error(result?.detail || 'Один снимок должен быть не больше 100 МБ.');
     throw Error(typeof result?.detail === 'string' ? result.detail : 'Не удалось выполнить запрос.');
   }
@@ -93,6 +96,7 @@ $('galleryTab').onclick = () => selectTab(false);
 
 function renderDetails(previous) {
   const { stats: s, photos, achievements, used, limit } = details;
+  $('seasonStatus').textContent = details.participated ? '' : 'Нет прогресса в этом сезоне';
   const min = Math.floor(s.ticks / 1200);
   const metrics = [
     ['В игре', number(Math.floor(min / 60)) + ' ч ' + min % 60 + ' мин'],
@@ -152,7 +156,12 @@ async function loadDetails() {
   const seq = ++version;
   const uid = selected;
   try {
-    const data = await request('/v1/players/' + uid);
+    const seasonData = await request('/v1/seasons');
+    if (seq !== version || uid !== selected) return;
+    const chosen = seasonData.seasons.some(s => String(s.id) === String(profileSeason)) ? profileSeason : String(seasonData.active);
+    $('profileSeason').replaceChildren(...seasonData.seasons.map(s => new Option('Сезон ' + s.id + (s.id === seasonData.active ? ' · текущий' : ''), s.id)));
+    $('profileSeason').value = chosen;
+    const data = await request('/v1/players/' + uid + '?season=' + encodeURIComponent(chosen));
     if (seq !== version || uid !== selected) return;
     if ($('viewer').open) return;
     if (JSON.stringify(data) === JSON.stringify(details)) {
@@ -241,6 +250,7 @@ async function refresh() {
     const data = await request('/v1/players');
     if (seq !== listing) return;
     const changed = me !== data.me || administrator !== data.admin || enabled !== data.social;
+    if (changed) profileSeason = null;
     if (administrator && !data.admin) pages.reset();
     administrator = data.admin;
     enabled = data.social;
