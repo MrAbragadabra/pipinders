@@ -73,7 +73,8 @@ class Player(BaseModel):
 class Snapshot(BaseModel):
     season: int = Field(default=3, ge=1, le=999)
     players: list[Player] = Field(max_length=1000)
-    categories: dict[str, Category] | None = None
+    categories: dict[str, Category] | None = Field(default=None, max_length=512)
+    catalog: list[Award] | None = Field(default=None, max_length=8192)
 
 
 def digest(value):
@@ -141,7 +142,7 @@ class Directory:
                       awards=COALESCE(excluded.awards,player_seasons.awards),updated_at=excluded.updated_at""",
                    (self.season, str(player.id), player.stats.model_dump_json(), awards, int(time.time())))
 
-    def publish(self, batch, categories=None):
+    def publish(self, batch, categories=None, catalog=None):
         with self.db(True) as db:
             if not social.settings(db)["social"]:
                 return False
@@ -155,6 +156,11 @@ class Directory:
                 db.executemany("INSERT INTO season_categories VALUES(?,?,?,?)", [
                     (self.season, root, self.labels.get(tab.title, tab.title), tab.total)
                     for root, tab in categories.items()])
+            if catalog is not None:
+                db.execute("DELETE FROM achievement_catalog WHERE season=?", (self.season,))
+                db.executemany("INSERT INTO achievement_catalog VALUES(?,?,?,?)", [
+                    (self.season, a.id, self.labels.get(a.title, a.title), a.root)
+                    for a in {a.id: a for a in catalog}.values()])
             db.execute("UPDATE players SET dimension=NULL WHERE dimension IS NOT NULL")
             for player in batch:
                 self.save(db, player)
@@ -319,7 +325,7 @@ def create(directory, origin, secret, *, demo=False):
     def snapshot(payload: Snapshot):
         if payload.season != store.season or any(p.season != store.season for p in payload.players):
             raise HTTPException(409, "Сезон Paper и API не совпадает.")
-        return {"ok": True, "social": store.publish(payload.players, payload.categories), "season": store.season}
+        return {"ok": True, "social": store.publish(payload.players, payload.categories, payload.catalog), "season": store.season}
 
     @app.post("/v1/bridge/status")
     def bridge_status():
