@@ -70,6 +70,8 @@
             <p>Если выключить, раздел будет доступен только администраторам. Синхронизация приостановится.</p>
             <label class="switch"><input type="checkbox" id="uploads">Загрузка скриншотов</label>
             <p>Действует для всех, включая администраторов. Просмотр и удаление останутся доступны.</p>
+            <label>Общая квота, МиБ <input id="defaultQuota" type="number" min="0" max="10240" step="1"></label>
+            <button id="saveDefaultQuota" type="button">Сохранить общую квоту</button>
             <p id="storage"></p>
           </div>
           <div class="box">
@@ -81,6 +83,8 @@
               <button id="resetCover">Снять обложку</button>
             </div>
             <div id="restrictions">
+              <label>Персональная квота, МиБ (пусто — общая) <input id="memberQuota" type="number" min="0" max="10240" step="1"></label>
+              <button id="saveMemberQuota" type="button">Сохранить квоту игрока</button>
               <label class="switch"><input type="checkbox" id="hiddenProfile">Скрыть профиль и закрыть вход</label>
               <label class="switch"><input type="checkbox" id="blocked">Запретить загрузку</label>
               <label class="switch"><input type="checkbox" id="locked">Запретить смену титула и обложки</label>
@@ -89,6 +93,7 @@
         </div>
         <div class="toolbar">
           <h3>Скриншоты</h3>
+          <label class="switch"><input type="checkbox" id="quarantine">Карантин</label>
           <label class="switch"><input type="checkbox" id="onlyMember">Только выбранный игрок</label>
         </div>
         <div id="moderationPhotos"></div>
