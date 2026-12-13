@@ -408,3 +408,15 @@ class Profiles(unittest.TestCase):
         self.assertEqual(other["achievements"], [])
         self.api.post("/v1/bridge/snapshot", headers=BRIDGE, json={"players":[]}).raise_for_status()
         self.assertEqual(len(self.api.get("/v1/players/" + self.b["id"]).json()["catalog"]),1)
+
+    def test_metrics_requires_separate_token(self):
+        self.app = service.create(self.store, ORIGIN, TOKEN, metrics_token="m"*32)
+        self.api = self.client()
+        self.api.get("/healthz").raise_for_status()
+        self.assertEqual(self.api.get("/metrics").status_code, 403)
+        self.assertEqual(self.api.get("/metrics", headers=BRIDGE).status_code, 403)
+        result = self.api.get("/metrics", headers={"Authorization":"Bearer "+"m"*32})
+        result.raise_for_status()
+        self.assertIn("pipinders_social_up 1", result.text)
+        self.assertNotIn(self.a["id"], result.text)
+        self.assertNotIn(TOKEN, result.text)
