@@ -49,7 +49,8 @@ export function awardsView(data, vanilla) {
       bar.max = data.participants || 1;
       bar.value = a.holders;
       bar.setAttribute('aria-label', 'Доля игроков');
-      card.append(node('small', a.tab), node('b', a.name), footer, bar);
+      const tier = !data.participants ? 'Нет данных' : percent >= 50 ? 'Обычное' : percent >= 25 ? 'Необычное' : percent >= 10 ? 'Редкое' : percent >= 5 ? 'Эпическое' : 'Легендарное';
+      card.append(node('small', a.tab), node('b', a.name), node('small', tier), footer, bar);
       return card;
     });
     $('awards').replaceChildren(...cards.length ? cards : [node('p', 'Подходящих достижений пока нет.')]);
@@ -121,8 +122,9 @@ export function community({ request, api, refresh }) {
     const m = member();
     if (!m) return;
     $('memberUsage').textContent = m.photos + ' снимков · ' + mb(m.used) +
-      (m.admin ? ' · без лимита' : ' из 100 МБ') + (m.title ? ' · «' + m.title + '»' : '');
+      (m.admin ? ' · без лимита' : ' из ' + mb(m.limit)) + (m.title ? ' · «' + m.title + '»' : '');
     $('restrictions').hidden = m.admin;
+    if (document.activeElement !== $('memberQuota')) $('memberQuota').value = m.quota_bytes === null ? '' : m.quota_bytes / 1048576;
     $('hiddenProfile').checked = !!m.hidden;
     $('blocked').checked = !!m.blocked;
     $('locked').checked = !!m.locked;
@@ -132,7 +134,7 @@ export function community({ request, api, refresh }) {
   async function feed() {
     const seq = ++feedId;
     const uid = $('onlyMember').checked ? $('member').value : '';
-    const url = '/v1/admin/photos?offset=' + offset + (uid ? '&player=' + uid : '');
+    const url = '/v1/admin/photos?offset=' + offset + (uid ? '&player=' + uid : '') + '&quarantined=' + $('quarantine').checked;
     const data = await request(url);
     if (seq !== feedId || $('panel').hidden) return;
     if (!data.photos.length && offset) { offset -= 24; return feed(); }
@@ -149,10 +151,11 @@ export function community({ request, api, refresh }) {
       img.src = open.href + '?thumb=true';
       img.loading = 'lazy';
       open.append(img);
-      const remove = node('button', 'Удалить');
+      const quarantined = photo.state === 'quarantined';
+      const remove = node('button', quarantined ? 'Восстановить' : 'В карантин');
       remove.onclick = () => {
-        if (confirm('Удалить снимок игрока ' + names.get(photo.owner) + ' без возможности восстановления?')) {
-          action(() => request('/v1/photos/' + photo.id, 'DELETE'));
+        if (confirm((quarantined ? 'Восстановить снимок игрока ' : 'Скрыть снимок игрока ') + names.get(photo.owner) + '?')) {
+          action(() => quarantined ? post('/v1/admin/photos/' + photo.id + '/restore', {}) : request('/v1/photos/' + photo.id, 'DELETE'));
         }
       };
       cell.append(open, node('small', names.get(photo.owner) + ' · ' + mb(photo.size)), remove);
@@ -172,9 +175,13 @@ export function community({ request, api, refresh }) {
       const names = new Map(panel.members.map(m => [m.id, m.name]));
       $('social').checked = panel.settings.social;
       $('uploads').checked = panel.settings.uploads;
+      if (document.activeElement !== $('defaultQuota')) $('defaultQuota').value = panel.settings.default_quota_bytes / 1048576;
       $('member').replaceChildren(...panel.members.map(m => new Option(m.name + (m.hidden ? ' · скрыт' : ''), m.id)));
       if (names.has(previous)) $('member').value = previous;
-      $('storage').textContent = 'Всего в галереях · ' + mb(panel.members.reduce((v,m) => v + m.used, 0));
+      const s = panel.storage;
+      $('storage').textContent = 'В галереях · ' + mb(panel.members.reduce((v,m) => v + m.used, 0)) +
+        ' · известный физический объём ' + mb(s.known_bytes) + ' · карантин ' + s.quarantined +
+        ' · ожидают ' + s.pending + (s.unknown_objects ? ' · старых объектов без точного размера: ' + s.unknown_objects : '');
       showMember();
       $('audit').replaceChildren(...panel.events.map(e => node('li',
         new Date(e.at * 1000).toLocaleString('ru-RU') + ' · ' + names.get(e.actor) + ' · ' +
@@ -208,7 +215,16 @@ export function community({ request, api, refresh }) {
   }
   $('older').onclick = () => changePage(offset + 24);
   $('newer').onclick = () => changePage(Math.max(0, offset - 24));
-  $('onlyMember').onchange = () => changePage(0);
+  $('onlyMember').onchange = $('quarantine').onchange = () => changePage(0);
+  function quotaValue(id, nullable) {
+    const field = $(id);
+    if (nullable && field.value === '') return null;
+    const value = Number(field.value);
+    if (!field.value || !Number.isInteger(value) || value < 0 || value > 10240) throw new Error('Укажите целое число от 0 до 10240 МиБ.');
+    return value * 1048576;
+  }
+  $('saveDefaultQuota').onclick = () => action(() => post('/v1/admin/settings', {default_quota_bytes: quotaValue('defaultQuota', false)}));
+  $('saveMemberQuota').onclick = () => action(() => change({quota_bytes: quotaValue('memberQuota', true)}));
   const change = data => post('/v1/admin/members/' + member().id, data);
   $('manageTitle').onclick = () => titleDialog(member().title, member().name, async title => {
     await change({title});
