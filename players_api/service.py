@@ -21,6 +21,7 @@ from . import social
 from .media import Local, QUOTA, S3, encode
 from .social import ADMINS
 from .migrations import migrate
+from .monitoring import Metrics
 
 SESSION = 30 * 86400
 STALE = 45
@@ -260,7 +261,7 @@ class Directory:
             self.remove_objects(row[0])
 
 
-def create(directory, origin, secret, *, demo=False):
+def create(directory, origin, secret, *, demo=False, metrics_token=None):
     if len(secret) < 32 or (not demo and not origin.startswith("https://")):
         raise ValueError("Check site origin and bridge secret")
     @asynccontextmanager
@@ -286,6 +287,9 @@ def create(directory, origin, secret, *, demo=False):
     cookie = "pp_demo" if demo else "__Host-pp"
     store = directory
     upload_slots = asyncio.Semaphore(2)
+    metrics = Metrics()
+    if metrics_token and len(metrics_token) < 32:
+        raise ValueError('PROFILE_METRICS_TOKEN must contain at least 32 characters')
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -310,6 +314,31 @@ def create(directory, origin, secret, *, demo=False):
         response.headers.setdefault("Cache-Control", "no-store")
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.middleware("http")
+    async def observe(request: Request, call_next):
+        start = time.monotonic()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            metrics.observe(request.url.path, status, time.monotonic() - start)
+
+    @app.get("/healthz")
+    def health():
+        with store.db() as db:
+            db.execute("SELECT 1 FROM settings WHERE id=1").fetchone()
+        return {"ok": True}
+
+    @app.get("/metrics")
+    def prometheus(request: Request):
+        if not metrics_token:
+            raise HTTPException(404)
+        if not secrets.compare_digest(request.headers.get("authorization", "").encode(), ("Bearer " + metrics_token).encode()):
+            raise HTTPException(403)
+        return Response(metrics.render(store), media_type="text/plain; version=0.0.4")
 
     def viewer(request: Request):
         return store.viewer(request.cookies.get(cookie))
@@ -399,6 +428,9 @@ def create(directory, origin, secret, *, demo=False):
     async def upload(request: Request, uid=Depends(owner)):
         with store.db() as db:
             social.allow_upload(db, uid)
+            limit = social.quota(db, uid)
+            if limit is not None and store.used(db, uid) + int(request.headers["content-length"]) > limit:
+                raise HTTPException(413, "Не хватает места в галерее.")
         if upload_slots.locked():
             raise HTTPException(429, "Загрузка занята. Попробуй через несколько секунд.")
         async with upload_slots:
@@ -451,4 +483,5 @@ def production():
                       season=int(os.getenv("PROFILE_SEASON", "3")))
     store.cleanup()
     return create(store, os.getenv("SITE_ORIGIN", "https://pipinders.ru"),
-                  os.environ["PIPINDERS_BRIDGE_TOKEN"])
+                  os.environ["PIPINDERS_BRIDGE_TOKEN"],
+                  metrics_token=os.getenv("PROFILE_METRICS_TOKEN"))
