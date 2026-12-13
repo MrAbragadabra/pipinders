@@ -52,12 +52,14 @@
       <section id="rating" hidden aria-labelledby="ratingTitle">
         <div class="toolbar">
           <h2 id="ratingTitle">РЕЙТИНГ <span>ИГРОКОВ</span></h2>
+          <select id="ratingSeason" aria-label="Сезон рейтинга"></select>
           <select id="metric" aria-label="Рейтинг по показателю">
             <option value="awards">Достижения</option><option value="ticks">Время в игре</option>
             <option value="walkCm">Путь пешком</option><option value="jumps">Прыжки</option>
             <option value="mobs">Убито мобов</option><option value="kills">Победы в PvP</option>
           </select>
         </div>
+        <p id="rankingUpdated" aria-live="polite"></p>
         <div id="ranking" aria-live="polite"></div>
       </section>
       <section id="panel" hidden aria-labelledby="adminTitle">
@@ -132,6 +134,7 @@
           </div>
           <div id="status" role="status"></div>
           <div id="content" hidden>
+            <div class="toolbar"><label for="profileSeason">Статистика сезона</label><select id="profileSeason"></select><span id="seasonStatus"></span></div>
             <div id="stats"></div>
             <div class="tabs">
               <button id="galleryTab" aria-pressed="true">Галерея <span></span></button>
