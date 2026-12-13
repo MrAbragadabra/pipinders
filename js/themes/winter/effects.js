@@ -166,7 +166,7 @@
     raf = requestAnimationFrame(draw);
   }
   function start() {
-    if (raf === null && snowEnabled && !document.hidden && ctx && !reduceMotion.matches) {
+    if (!document.body.classList.contains('in-flight') && raf === null && snowEnabled && !document.hidden && ctx && !reduceMotion.matches) {
       lastFrame = 0;
       raf = requestAnimationFrame(draw);
     }
@@ -187,6 +187,10 @@
     }
     snowEnabled = !snowEnabled;
     syncSnow();
+  });
+  document.addEventListener('flightchange', () => {
+    if (document.body.classList.contains('in-flight')) stop();
+    else start();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else start(); });
   window.addEventListener('resize', () => {

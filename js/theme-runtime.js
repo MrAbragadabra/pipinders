@@ -22,7 +22,7 @@
   function load(file) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = `./js/themes/winter/${file}?v=2`;
+      script.src = `./js/themes/winter/${file}?v=3`;
       script.onload = resolve;
       script.onerror = reject;
       document.head.append(script);

@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="/css/base.css?v=11">
   <link rel="stylesheet" href="/css/world.css?v=15">
   <link rel="stylesheet" href="/css/home.css?v=10">
+  <link rel="stylesheet" href="/css/flight.css">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -52,8 +53,9 @@
   <script src="./js/main.js?v=8" defer></script>
   <script src="./js/countdown.js?v=1" defer></script>
   <script src="./js/application.js?v=1" defer></script>
-  <script src="/js/world.js?v=4" type="module"></script>
-  <script src="/js/theme-runtime.js?v=2" defer></script>
+  <script src="/js/world.js?v=5" type="module"></script>
+  <script src="/js/flight/game.js" type="module"></script>
+  <script src="/js/theme-runtime.js?v=3" defer></script>
 </head>
 <body class="index-page">
   <a class="skip-link" href="#main">Перейти к содержанию</a>
@@ -87,8 +89,11 @@
               <span class="fox-route"><span class="fox-sprite"></span></span>
             </button>
           </div>
-          <div class="party" aria-hidden="true">
-            <div class="hovering">
+          <div class="party">
+            <button type="button" class="flight-trigger" aria-label="Лететь на гасте" aria-haspopup="dialog" hidden>
+              <span>Лететь</span>
+            </button>
+            <div class="hovering" aria-hidden="true">
               <img src="/assets/images/flight/riders.webp" width="1800" height="1350" fetchpriority="high" alt="">
               <img class="tentacle near" src="/assets/images/flight/tendrils-0.webp" alt="">
               <img class="tentacle middle" src="/assets/images/flight/tendrils-1.webp" alt="">
@@ -222,5 +227,33 @@
       <label class="theme-picker" hidden><span>ТЕМА</span><select aria-label="Оформление сайта" data-theme-picker><option value="auto">Авто</option><option value="overworld">Overworld</option><option value="winter">Зима</option></select></label>
     </footer>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog id="flight" aria-label="Полёт над тайгой" aria-describedby="flight-help">
+    <canvas aria-hidden="true"></canvas>
+    <div class="flight-hud">
+      <div class="flight-stats">
+        <div class="hearts" role="img" aria-label="3 жизни"><i></i><i></i><i></i></div>
+        <span class="star-count"><i aria-hidden="true"></i><b>0</b></span>
+      </div>
+      <div class="flight-distance"><strong>0 м</strong><small></small></div>
+      <div class="flight-buttons">
+        <button type="button" class="flight-pause" aria-label="Пауза" title="Пауза (P)" tabindex="-1">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 2h5v16H3zm9 0h5v16h-5z"/></svg>
+        </button>
+        <button type="button" class="flight-close" aria-label="Вернуться на сайт" title="Вернуться на сайт (Esc)">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M2 2h4v3h3v3h2V5h3V2h4v4h-3v3h-3v2h3v3h3v4h-4v-3h-3v-3H9v3H6v3H2v-4h3v-3h3V9H5V6H2z"/></svg>
+        </button>
+      </div>
+    </div>
+    <p id="flight-help"><span>← → Манёвр · ↑ Вверх · ↓ Вниз</span><span>Свайпни в сторону, вверх или вниз</span></p>
+    <div class="flight-overlay" hidden>
+      <section>
+        <p class="flight-kicker">PIPINDERS</p>
+        <h2></h2>
+        <p class="flight-summary"></p>
+        <button type="button" class="action-primary flight-resume"></button>
+        <button type="button" class="flight-return">На сайт</button>
+      </section>
+    </div>
+  </dialog>
 </body>
 </html>

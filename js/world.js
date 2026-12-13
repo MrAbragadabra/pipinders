@@ -11,7 +11,7 @@ const clock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Moscow', hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'
 });
 
-function moscowHour() {
+export function moscowHour() {
   const [h, m, s] = clock.format(new Date()).split(':').map(Number);
   return h + m / 60 + s / 3600;
 }
@@ -71,7 +71,7 @@ function sync() {
   updateLabel(target);
   cancelAnimationFrame(request);
   last = 0;
-  if (!render || document.hidden || !visible) return;
+  if (!render || document.hidden || !visible || document.body.classList.contains('in-flight')) return;
   if (reduced.matches) {
     hour = target;
     render(time, hour);
@@ -84,12 +84,13 @@ sync();
 setInterval(() => {
   target = moscowHour();
   updateLabel(target);
-  if (reduced.matches && render && visible && !document.hidden) {
+  if (reduced.matches && render && visible && !document.hidden && !document.body.classList.contains('in-flight')) {
     hour = target;
     render(time, hour);
   }
 }, 5000);
 document.addEventListener('visibilitychange', sync);
+document.addEventListener('flightchange', sync);
 window.addEventListener('pageshow', sync);
 reduced.addEventListener('change', sync);
 if ('IntersectionObserver' in window) {
