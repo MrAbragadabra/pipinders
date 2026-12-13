@@ -7,7 +7,8 @@ import secrets
 import sqlite3
 import time
 from zipfile import ZipFile
-from contextlib import contextmanager
+from contextlib import contextmanager, asynccontextmanager
+from contextlib import suppress
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -19,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from . import social
 from .media import Local, QUOTA, S3, encode
 from .social import ADMINS
+from .migrations import migrate
 
 SESSION = 30 * 86400
 STALE = 45
@@ -95,7 +97,9 @@ class Directory:
                 CREATE INDEX IF NOT EXISTS gallery ON photos(owner, state, created);
                 CREATE TABLE IF NOT EXISTS attempts(ip TEXT PRIMARY KEY, start INTEGER, n INTEGER);
             """ + social.SCHEMA)
-            db.execute("INSERT OR IGNORE INTO settings VALUES(1,?,1)", (not start_closed,))
+            db.execute("INSERT OR IGNORE INTO settings(id,social,uploads) VALUES(1,?,1)", (not start_closed,))
+        with self.db(True) as db:
+            migrate(db)
 
     @contextmanager
     def db(self, write=False):
@@ -183,24 +187,30 @@ class Directory:
     @staticmethod
     def used(db, owner):
         return db.execute("""SELECT COALESCE(SUM(size),0) FROM photos
-                             WHERE owner=? AND state!='deleting'""", (owner,)).fetchone()[0]
+                             WHERE owner=? AND state IN ('ready','pending')""", (owner,)).fetchone()[0]
 
     def upload(self, owner, raw):
         full, thumb = encode(raw)
         size = max(len(raw), len(full))
+        stored_bytes = len(full) + len(thumb)
         key = str(uuid4())
         # Reserve bytes before network I/O, even across workers and simultaneous uploads.
         with self.db(True) as db:
             social.allow_upload(db, owner)
-            if owner not in ADMINS and self.used(db, owner) + size > QUOTA:
-                raise HTTPException(413, "Не хватает места. Лимит галереи — 100 МБ.")
-            db.execute("INSERT INTO photos VALUES(?,?,?,?,'pending')", (key, owner, size, time.time()))
+            limit = social.quota(db, owner)
+            if limit is not None and self.used(db, owner) + size > limit:
+                raise HTTPException(413, "Не хватает места в галерее.")
+            db.execute("""INSERT INTO photos(id,owner,size,created,state,stored_bytes)
+                          VALUES(?,?,?,?,'pending',?)""", (key, owner, size, time.time(), stored_bytes))
         try:
             self.storage.put(key, full)
             self.storage.put(key + "-thumb", thumb)
             with self.db(True) as db:
                 social.allow_upload(db, owner)
-                db.execute("UPDATE photos SET state='ready' WHERE id=?", (key,))
+                limit = social.quota(db, owner)
+                if limit is not None and self.used(db, owner) > limit:
+                    raise HTTPException(413, "Квота была изменена во время загрузки.")
+                db.execute("UPDATE photos SET state='ready' WHERE id=? AND state='pending'", (key,))
         except HTTPException:
             self.remove_objects(key)
             raise
@@ -232,7 +242,24 @@ class Directory:
 def create(directory, origin, secret, *, demo=False):
     if len(secret) < 32 or (not demo and not origin.startswith("https://")):
         raise ValueError("Check site origin and bridge secret")
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(app):
+        async def cleanup_loop():
+            while True:
+                await asyncio.sleep(300)
+                try:
+                    await run_in_threadpool(directory.cleanup)
+                except Exception:
+                    logging.exception("Periodic storage cleanup failed")
+        task = asyncio.create_task(cleanup_loop())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=[origin], allow_credentials=True,
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
     cookie = "pp_demo" if demo else "__Host-pp"
@@ -334,7 +361,7 @@ def create(directory, origin, secret, *, demo=False):
                 "SELECT id,created FROM photos WHERE owner=? AND state='ready' ORDER BY created DESC", (key,))]
             if key == me:
                 flags = social.settings(db)
-                data.update(used=store.used(db, key), limit=None if me in ADMINS else QUOTA,
+                data.update(used=store.used(db, key), limit=social.quota(db, key),
                             canEdit=flags["social"] and not row["locked"],
                             canUpload=flags["social"] and flags["uploads"] and not row["blocked"])
             return data
@@ -357,8 +384,8 @@ def create(directory, origin, secret, *, demo=False):
     def photo(photo: UUID, thumb: bool = False, me=Depends(viewer)):
         key = str(photo)
         with store.db() as db:
-            row = db.execute("SELECT owner FROM photos WHERE id=? AND state='ready'", (key,)).fetchone()
-            if not row:
+            row = db.execute("SELECT owner,state FROM photos WHERE id=?", (key,)).fetchone()
+            if not row or (row["state"] != "ready" and not (row["state"] == "quarantined" and me in ADMINS)):
                 raise HTTPException(404)
             social.visible(db, me, row["owner"])
         return Response(store.storage.get(key + ("-thumb" if thumb else "")), media_type="image/webp")
@@ -371,12 +398,15 @@ def create(directory, origin, secret, *, demo=False):
             row = db.execute("SELECT owner FROM photos WHERE id=? AND state='ready'", (key,)).fetchone()
             if not row or (uid != row["owner"] and uid not in ADMINS):
                 raise HTTPException(404, "Снимок не найден.")
-            db.execute("UPDATE photos SET state='deleting' WHERE id=?", (key,))
-            db.execute("UPDATE members SET cover=NULL WHERE cover=?", (key,))
             if uid in ADMINS:
-                social.audit(db, uid, "Удалён снимок " + key[:8], row["owner"])
-        store.remove_objects(key)
-        return {"ok": True}
+                db.execute("UPDATE photos SET state='quarantined',quarantined_at=? WHERE id=?", (time.time(), key))
+                social.audit(db, uid, "Снимок в карантине " + key[:8], row["owner"])
+            else:
+                db.execute("UPDATE photos SET state='deleting' WHERE id=?", (key,))
+            db.execute("UPDATE members SET cover=NULL WHERE cover=?", (key,))
+        if uid not in ADMINS:
+            store.remove_objects(key)
+        return {"ok": True, "quarantined": uid in ADMINS}
 
     return app
 
