@@ -373,7 +373,7 @@ class Profiles(unittest.TestCase):
         current = dict(self.a, season=4, achievements=[], stats=dict(self.a["stats"], ticks=9))
         self.api.post("/v1/bridge/snapshot", json={"season":4,"players":[current]}, headers=BRIDGE).raise_for_status()
         # The previously cached empty current ranking may remain for up to five minutes.
-        with patch("time.monotonic", return_value=10**12):
+        with patch("players_api.social.monotonic", return_value=10**12):
             self.assertEqual(self.api.get("/v1/ranking").json()[0]["score"], 0)
         url = "/v1/players/" + self.a["id"]
         self.assertEqual(self.api.get(url + "?season=3").json()["stats"]["ticks"], 54)
