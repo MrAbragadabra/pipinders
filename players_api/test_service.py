@@ -330,7 +330,7 @@ class Profiles(unittest.TestCase):
         key = self.api.post("/v1/photos", content=self.raw).json()["id"]
         reopened = service.Directory(self.store.path, self.store.storage)
         with reopened.db() as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
             self.assertEqual(db.execute("SELECT id FROM photos").fetchone()[0], key)
             self.assertGreater(db.execute("SELECT stored_bytes FROM photos").fetchone()[0], 0)
         self.assertTrue(reopened.storage.get(key))
@@ -346,3 +346,49 @@ class Profiles(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT state FROM photos WHERE id=?", (photo,)).fetchone()[0],
                              "quarantined")
+
+    def test_season_isolation_and_offline_transition(self):
+        from .season import transition
+        admin = self.client()
+        self.login(admin, self.admins()[0])
+        self.store.publish([service.Player(**self.a)])
+        self.assertEqual(self.api.get("/v1/ranking").json()[0]["season"], 3)
+        admin.post("/v1/admin/settings", json={"social": False}).raise_for_status()
+        backup = self.store.path.with_name("before-season.db")
+        with self.assertRaises(ValueError):
+            transition(self.store.path, 4, backup)
+        transition(self.store.path, 4, backup, confirm=True)
+        self.assertTrue(backup.is_file())
+        with self.assertRaises(RuntimeError):
+            service.Directory(self.store.path, self.store.storage, season=3)
+        new = service.Directory(self.store.path, self.store.storage, season=4)
+        self.app = service.create(new, ORIGIN, TOKEN)
+        self.api = self.client()
+        admin = self.client()
+        with new.db(True) as db:
+            db.execute("UPDATE settings SET social=1")
+        self.assertEqual(self.api.get("/v1/ranking").json(), [])
+        self.assertEqual(self.api.post("/v1/bridge/snapshot", json={"players":[self.a]}, headers=BRIDGE).status_code, 409)
+        self.assertEqual(self.api.post("/v1/bridge/code", json=self.a, headers=BRIDGE).status_code, 409)
+        current = dict(self.a, season=4, achievements=[], stats=dict(self.a["stats"], ticks=9))
+        self.api.post("/v1/bridge/snapshot", json={"season":4,"players":[current]}, headers=BRIDGE).raise_for_status()
+        # The previously cached empty current ranking may remain for up to five minutes.
+        with patch("time.monotonic", return_value=10**12):
+            self.assertEqual(self.api.get("/v1/ranking").json()[0]["score"], 0)
+        url = "/v1/players/" + self.a["id"]
+        self.assertEqual(self.api.get(url + "?season=3").json()["stats"]["ticks"], 54)
+        self.assertEqual(len(self.api.get(url + "?season=3").json()["achievements"]), 1)
+        self.assertEqual(self.api.get(url).json()["stats"]["ticks"], 9)
+        self.assertEqual(self.api.get(url).json()["achievements"], [])
+        self.assertEqual(self.api.get("/v1/seasons").json()["active"], 4)
+
+    def test_cached_rank_never_reveals_hidden_member(self):
+        admin = self.client()
+        self.login(admin, self.admins()[0])
+        self.store.publish([service.Player(**self.a), service.Player(**self.b)])
+        first = self.api.get("/v1/ranking").json()
+        self.assertIn(self.b["id"], [row["id"] for row in first])
+        admin.post("/v1/admin/members/" + self.b["id"], json={"hidden":True}).raise_for_status()
+        after = self.api.get("/v1/ranking").json()
+        self.assertNotIn(self.b["id"], [row["id"] for row in after])
+        self.assertEqual(first[0]["updatedAt"], after[0]["updatedAt"])
