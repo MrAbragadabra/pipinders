@@ -156,7 +156,10 @@ def achievements(db, raw, rarity, season):
     for award in awards:
         award["holders"] = counts.get(award["id"], 0)
     tabs = [dict(row) for row in db.execute("SELECT root,title,total FROM season_categories WHERE season=? ORDER BY title", (season,))]
-    return dict(achievements=awards, participants=denominator, categories=tabs)
+    earned = {award['id'] for award in awards}
+    catalog = [dict(row, holders=counts.get(row['id'], 0)) for row in db.execute(
+        'SELECT id,title,root FROM achievement_catalog WHERE season=? ORDER BY root,id', (season,)) if row['id'] not in earned]
+    return dict(achievements=awards, participants=denominator, categories=tabs, catalog=catalog)
 
 
 class RankingCache:
