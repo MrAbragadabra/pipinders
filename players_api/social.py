@@ -133,30 +133,56 @@ class Rarity:
     def __init__(self):
         self.lock = Lock()
         self.version = -1
+        self.season = None
 
-    def totals(self, db):
+    def totals(self, db, season):
         revision = db.execute("SELECT value FROM award_revision").fetchone()[0]
         with self.lock:
-            if self.version != revision:
-                self.total = db.execute("""SELECT count(*) FROM players JOIN members USING(id)
-                    WHERE NOT hidden AND awards IS NOT NULL""").fetchone()[0]
-                self.counts = dict(db.execute("""SELECT json_extract(a.value,'$.id'),count(DISTINCT p.id)
-                    FROM players p JOIN members m ON m.id=p.id, json_each(p.awards) a
-                    WHERE NOT m.hidden GROUP BY 1"""))
+            if self.version != revision or self.season != season:
+                self.total = db.execute("""SELECT count(*) FROM player_seasons ps JOIN members m ON m.id=ps.owner
+                    WHERE ps.season=? AND NOT m.hidden AND ps.awards IS NOT NULL""", (season,)).fetchone()[0]
+                self.counts = dict(db.execute("""SELECT json_extract(a.value,'$.id'),count(DISTINCT ps.owner)
+                    FROM player_seasons ps JOIN members m ON m.id=ps.owner, json_each(ps.awards) a
+                    WHERE ps.season=? AND NOT m.hidden GROUP BY 1""", (season,)))
                 self.version = revision
+                self.season = season
             return self.total, self.counts
 
 
-def achievements(db, raw, rarity):
-    denominator, counts = rarity.totals(db)
+def achievements(db, raw, rarity, season):
+    denominator, counts = rarity.totals(db, season)
     awards = json.loads(raw or "[]")
     for award in awards:
         award["holders"] = counts.get(award["id"], 0)
-    tabs = [dict(row) for row in db.execute("SELECT * FROM categories ORDER BY title")]
+    tabs = [dict(row) for row in db.execute("SELECT root,title,total FROM season_categories WHERE season=? ORDER BY title", (season,))]
     return dict(achievements=awards, participants=denominator, categories=tabs)
 
 
+class RankingCache:
+    """Cache numeric scores only; visibility and cosmetic data are always read live."""
+    def __init__(self):
+        self.lock = Lock()
+        self.entries = {}
+
+    def scores(self, db, season, metric):
+        key = (season, metric)
+        with self.lock:
+            now = time.monotonic()
+            cached = self.entries.get(key)
+            if cached is None or now - cached[0] >= 300:
+                rows = db.execute("""SELECT owner,
+                    CASE WHEN ?='awards' THEN json_array_length(awards)
+                         ELSE json_extract(stats,?) END AS score
+                    FROM player_seasons WHERE season=? AND (?!='awards' OR awards IS NOT NULL)""",
+                    (metric, "$." + metric, season, metric))
+                cached = (now, int(time.time()), dict(rows))
+                self.entries[key] = cached
+            return cached[1], cached[2]
+
+
 def register(app, store, viewer, owner):
+    cache = RankingCache()
+
     def admin(uid=Depends(owner)):
         if uid not in ADMINS:
             raise HTTPException(403, "Нужны права администратора.")
@@ -168,23 +194,33 @@ def register(app, store, viewer, owner):
             edit(db, uid, uid, payload)
         return {"ok": True}
 
-    @app.get("/v1/ranking")
-    def ranking(metric: str = "awards", me=Depends(viewer)):
-        if metric not in {"awards", "ticks", "walkCm", "mobs", "jumps", "kills"}:
-            raise HTTPException(422, "Неизвестный рейтинг.")
+    @app.get("/v1/seasons")
+    def seasons(me=Depends(viewer)):
         with store.db() as db:
             visible(db, me)
-            rows = db.execute("""SELECT p.id,p.name,p.texture,m.title,
-                CASE WHEN ?='awards' THEN json_array_length(p.awards)
-                     ELSE json_extract(p.stats,?) END AS score
-                FROM players p JOIN members m ON m.id=p.id
-                WHERE NOT hidden AND (?!='awards' OR p.awards IS NOT NULL)
-                ORDER BY score DESC,p.name COLLATE NOCASE,p.id""", (metric, "$." + metric, metric))
+            return dict(active=store.season, seasons=[dict(row) for row in
+                        db.execute("SELECT * FROM seasons ORDER BY id DESC")])
+
+    @app.get("/v1/ranking")
+    def ranking(metric: str = "awards", season: int | None = None, me=Depends(viewer)):
+        if metric not in {"awards", "ticks", "walkCm", "mobs", "jumps", "kills"}:
+            raise HTTPException(422, "Неизвестный рейтинг.")
+        selected = store.season if season is None else season
+        with store.db() as db:
+            visible(db, me)
+            if not db.execute("SELECT 1 FROM seasons WHERE id=?", (selected,)).fetchone():
+                raise HTTPException(404, "Сезон не найден.")
+            updated, scores = cache.scores(db, selected, metric)
+            rows = [dict(row, score=scores[row["id"]]) for row in db.execute("""
+                SELECT p.id,p.name,p.texture,m.title FROM players p JOIN members m ON m.id=p.id
+                WHERE NOT m.hidden""") if row["id"] in scores]
+            rows.sort(key=lambda row: (-row["score"], row["name"].casefold(), row["id"]))
             entries = []
             for i, row in enumerate(rows, 1):
                 if not entries or row["score"] != entries[-1]["score"]:
                     place = i
-                entries.append(dict(row, rank=place, admin=row["id"] in ADMINS))
+                entries.append(dict(row, rank=place, admin=row["id"] in ADMINS,
+                                    updatedAt=updated, season=selected))
             return entries
 
     @app.get("/v1/admin")
