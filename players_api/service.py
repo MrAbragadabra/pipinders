@@ -61,6 +61,7 @@ def translations():
 
 
 class Player(BaseModel):
+    season: int = Field(default=3, ge=1, le=999)
     id: UUID
     name: str = Field(pattern=r"^[a-zA-Z0-9_]{1,16}$")
     texture: str = Field(default="", pattern=r"^([0-9a-f]{40,64})?$")
@@ -70,7 +71,8 @@ class Player(BaseModel):
 
 
 class Snapshot(BaseModel):
-    players: list[Player]
+    season: int = Field(default=3, ge=1, le=999)
+    players: list[Player] = Field(max_length=1000)
     categories: dict[str, Category] | None = None
 
 
@@ -79,9 +81,10 @@ def digest(value):
 
 
 class Directory:
-    def __init__(self, path, storage, *, start_closed=False):
+    def __init__(self, path, storage, *, start_closed=False, season=3):
         self.path = path
         self.storage = storage
+        self.season = season
         self.labels = translations()
         self.rarity = social.Rarity()
         with self.db() as db:
@@ -100,6 +103,8 @@ class Directory:
             db.execute("INSERT OR IGNORE INTO settings(id,social,uploads) VALUES(1,?,1)", (not start_closed,))
         with self.db(True) as db:
             migrate(db)
+            if db.execute('SELECT active_season FROM settings WHERE id=1').fetchone()[0] != self.season:
+                raise RuntimeError('PROFILE_SEASON does not match the database. Use the offline season transition procedure.')
 
     @contextmanager
     def db(self, write=False):
@@ -114,6 +119,8 @@ class Directory:
             db.close()
 
     def save(self, db, player):
+        if player.season != self.season:
+            raise HTTPException(409, 'Сезон Paper и API не совпадает.')
         # A compact heartbeat omits awards. An explicit empty list clears revoked awards.
         awards = None
         if player.achievements is not None:
@@ -129,6 +136,10 @@ class Directory:
                       awards=COALESCE(excluded.awards, players.awards)""",
                    (str(player.id), player.name, player.texture, player.dimension,
                     player.stats.model_dump_json(), awards))
+        db.execute("""INSERT INTO player_seasons(season,owner,stats,awards,updated_at) VALUES(?,?,?,?,?)
+                      ON CONFLICT(season,owner) DO UPDATE SET stats=excluded.stats,
+                      awards=COALESCE(excluded.awards,player_seasons.awards),updated_at=excluded.updated_at""",
+                   (self.season, str(player.id), player.stats.model_dump_json(), awards, int(time.time())))
 
     def publish(self, batch, categories=None):
         with self.db(True) as db:
@@ -140,6 +151,10 @@ class Directory:
                     (root, self.labels.get(tab.title, tab.title), tab.total)
                     for root, tab in categories.items()
                 ])
+                db.execute("DELETE FROM season_categories WHERE season=?", (self.season,))
+                db.executemany("INSERT INTO season_categories VALUES(?,?,?,?)", [
+                    (self.season, root, self.labels.get(tab.title, tab.title), tab.total)
+                    for root, tab in categories.items()])
             db.execute("UPDATE players SET dimension=NULL WHERE dimension IS NOT NULL")
             for player in batch:
                 self.save(db, player)
@@ -302,12 +317,14 @@ def create(directory, origin, secret, *, demo=False):
 
     @app.post("/v1/bridge/snapshot")
     def snapshot(payload: Snapshot):
-        return {"ok": True, "social": store.publish(payload.players, payload.categories)}
+        if payload.season != store.season or any(p.season != store.season for p in payload.players):
+            raise HTTPException(409, "Сезон Paper и API не совпадает.")
+        return {"ok": True, "social": store.publish(payload.players, payload.categories), "season": store.season}
 
     @app.post("/v1/bridge/status")
     def bridge_status():
         with store.db() as db:
-            return {"social": social.settings(db)["social"]}
+            return {"social": social.settings(db)["social"], "season": store.season}
 
     @app.post("/v1/bridge/code")
     def code(player: Player):
@@ -331,7 +348,7 @@ def create(directory, origin, secret, *, demo=False):
     def players(me=Depends(viewer)):
         with store.db() as db:
             flags = social.settings(db)
-            result = dict(me=me, admin=me in ADMINS, fresh=False, players=[], demo=demo, **flags)
+            result = dict(me=me, admin=me in ADMINS, fresh=False, players=[], demo=demo, season=store.season, **flags)
             if not flags["social"] and me not in ADMINS:
                 return result
             beat = db.execute("SELECT at FROM heartbeat").fetchone()
@@ -346,17 +363,23 @@ def create(directory, origin, secret, *, demo=False):
             return result
 
     @app.get("/v1/players/{uid}")
-    def details(uid: UUID, me=Depends(viewer)):
+    def details(uid: UUID, season: int | None = None, me=Depends(viewer)):
         key = str(uid)
         with store.db() as db:
             db.execute("BEGIN")
             social.visible(db, me, key)
-            row = db.execute("""SELECT stats,awards,title,cover,locked,blocked
-                                FROM players JOIN members USING(id) WHERE id=?""", (key,)).fetchone()
+            selected_season = store.season if season is None else season
+            if not db.execute("SELECT 1 FROM seasons WHERE id=?", (selected_season,)).fetchone():
+                raise HTTPException(404, "Сезон не найден.")
+            row = db.execute("""SELECT ps.stats,ps.awards,m.title,m.cover,m.locked,m.blocked
+                FROM players p JOIN members m ON m.id=p.id LEFT JOIN player_seasons ps
+                ON ps.owner=p.id AND ps.season=? WHERE p.id=?""", (selected_season, key)).fetchone()
             if not row:
                 raise HTTPException(404, "Игрок не найден.")
-            data = dict(stats=json.loads(row["stats"]), title=row["title"], cover=row["cover"],
-                        **social.achievements(db, row["awards"], store.rarity))
+            data = dict(stats=json.loads(row["stats"]) if row["stats"] else dict(ticks=0,walkCm=0,jumps=0,deaths=0,mobs=0,kills=0),
+                        title=row["title"], cover=row["cover"], season=selected_season,
+                        participated=row["stats"] is not None,
+                        **social.achievements(db, row["awards"], store.rarity, selected_season))
             data["photos"] = [dict(p) for p in db.execute(
                 "SELECT id,created FROM photos WHERE owner=? AND state='ready' ORDER BY created DESC", (key,))]
             if key == me:
@@ -418,7 +441,8 @@ def production():
     root.mkdir(exist_ok=True, parents=True)
     bucket = os.getenv("S3_BUCKET")
     store = Directory(root / "players.db", S3(bucket) if bucket else Local(root / "media"),
-                      start_closed=os.getenv("PROFILE_START_CLOSED", "1") == "1")
+                      start_closed=os.getenv("PROFILE_START_CLOSED", "1") == "1",
+                      season=int(os.getenv("PROFILE_SEASON", "3")))
     store.cleanup()
     return create(store, os.getenv("SITE_ORIGIN", "https://pipinders.ru"),
                   os.environ["PIPINDERS_BRIDGE_TOKEN"])
