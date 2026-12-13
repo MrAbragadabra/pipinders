@@ -330,7 +330,7 @@ class Profiles(unittest.TestCase):
         key = self.api.post("/v1/photos", content=self.raw).json()["id"]
         reopened = service.Directory(self.store.path, self.store.storage)
         with reopened.db() as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
             self.assertEqual(db.execute("SELECT id FROM photos").fetchone()[0], key)
             self.assertGreater(db.execute("SELECT stored_bytes FROM photos").fetchone()[0], 0)
         self.assertTrue(reopened.storage.get(key))
@@ -392,3 +392,19 @@ class Profiles(unittest.TestCase):
         after = self.api.get("/v1/ranking").json()
         self.assertNotIn(self.b["id"], [row["id"] for row in after])
         self.assertEqual(first[0]["updatedAt"], after[0]["updatedAt"])
+
+    def test_public_catalog_is_separate_from_earned_awards(self):
+        tab = "bacap:mining/root"
+        public = dict(id="bacap:mining/public", title="Visible", root=tab)
+        secret = dict(id="bacap:mining/secret", title="Secret", root=tab)
+        earned = dict(self.a, achievements=[secret])
+        self.api.post("/v1/bridge/snapshot", headers=BRIDGE, json={
+            "players":[earned, dict(self.b, achievements=[])], "catalog":[public],
+            "categories":{tab:{"title":"Mining","total":2}}}).raise_for_status()
+        first = self.api.get("/v1/players/" + self.a["id"]).json()
+        other = self.api.get("/v1/players/" + self.b["id"]).json()
+        self.assertEqual([x["id"] for x in first["achievements"]], [secret["id"]])
+        self.assertEqual([x["id"] for x in other["catalog"]], [public["id"]])
+        self.assertEqual(other["achievements"], [])
+        self.api.post("/v1/bridge/snapshot", headers=BRIDGE, json={"players":[]}).raise_for_status()
+        self.assertEqual(len(self.api.get("/v1/players/" + self.b["id"]).json()["catalog"]),1)
