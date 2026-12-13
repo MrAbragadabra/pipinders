@@ -1,5 +1,5 @@
 """Additive, transactional SQLite migrations. Never delete existing data here."""
-VERSION = 2
+VERSION = 3
 
 def migrate(db):
     version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -33,3 +33,9 @@ def migrate(db):
             WHEN NEW.awards IS NOT OLD.awards
             BEGIN UPDATE award_revision SET value=value+1; END""")
         db.execute("PRAGMA user_version=2")
+
+    if version < 3:
+        db.execute("""CREATE TABLE achievement_catalog(
+            season INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, root TEXT NOT NULL,
+            PRIMARY KEY(season,id))""")
+        db.execute("PRAGMA user_version=3")
