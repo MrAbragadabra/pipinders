@@ -16,3 +16,7 @@ Official references:
 - https://yandex.cloud/ru/docs/ydb/pricing/serverless
 - https://yandex.cloud/ru/docs/storage/operations/buckets/limit-max-volume
 - https://yandex.cloud/ru/docs/serverless-containers/operations/scaling-settings-add
+
+## Optional budget creation
+
+Run `python cloud/profiles/budget.py --billing-account ID --cloud ID --folder ID --recipients ADMIN_ID OTHER_ADMIN_ID --end-date YYYY-MM-DD` first (dry run; end date must be a future month end). After confirming the folder, recipients, currency RUB and no existing duplicate budget, provide a temporary authorized IAM token via YC_IAM_TOKEN and repeat with --apply. It sends a single budget creation request; verify the returned operation and budget in the console. No secrets in command arguments. No automatic hard stop or spend approval is implied. At 100% the budget's own notification fires; intermediate thresholds are 25/50/75%.
