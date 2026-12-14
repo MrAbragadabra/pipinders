@@ -98,7 +98,7 @@ export function community({ request, api, refresh, selectProfileSeason }) {
         return a;
       });
       $('ranking').replaceChildren(...links.length ? links : [node('p', 'Пока нет результатов.')]);
-      $('rankingUpdated').textContent = rows.length ? 'Обновлено: ' + new Date(rows[0].updatedAt * 1000).toLocaleString('ru-RU') + ' · раз в 5 минут' : '');
+      $('rankingUpdated').textContent = rows.length ? 'Обновлено: ' + new Date(rows[0].updatedAt * 1000).toLocaleString('ru-RU') + ' · раз в 5 минут' : '';
     } catch (error) {
       if (id === ratingId) { $('ranking').textContent = error.message; $('rankingUpdated').textContent = ''; }
     }
