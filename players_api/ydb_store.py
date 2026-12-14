@@ -106,36 +106,31 @@ class YdbRecords:
         return rows.pop(REVISION, None), rows
 
     def commit(self, expected, upserts, deletes):
+        # One serializable YQL request. No separate transaction commit RPC.
+        # The revision is changed last, so both mutations use the same guard.
         new = uuid4().hex
-        def perform(session):
-            tx = session.transaction()
-            try:
-                with tx.execute("SELECT payload FROM profiles_records WHERE id = '__revision__';", commit_tx=False) as results:
-                    found = [r.payload for result in results for r in result.rows]
-                if (found[0] if found else None) != expected:
-                    raise Conflict()
-                # Bound parameter batches; all batches and revision are in one serializable transaction.
-                changes = [{"id":k,"payload":v} for k,v in upserts.items()]
-                for i in range(0,len(changes),100):
-                    with tx.execute("""DECLARE $rows AS List<Struct<id:Utf8,payload:Utf8>>;
-                        UPSERT INTO profiles_records SELECT * FROM AS_TABLE($rows);""",
-                        {"$rows":changes[i:i+100]}, commit_tx=False) as result:
-                        pass
-                for i in range(0,len(deletes),100):
-                    with tx.execute("""DECLARE $ids AS List<Utf8>;
-                        DELETE FROM profiles_records WHERE id IN $ids;""",
-                        {"$ids":deletes[i:i+100]}, commit_tx=False) as result:
-                        pass
-                with tx.execute("""DECLARE $revision AS Utf8;
-                    UPSERT INTO profiles_records (id,payload) VALUES ('__revision__',$revision);""",
-                    {"$revision":new}, commit_tx=True) as result:
-                    pass
-                return new
-            except Exception:
-                try: tx.rollback()
-                except Exception: pass
-                raise
-        return self.pool.retry_operation_sync(perform)
+        rows = [{"id":k,"payload":v} for k,v in (upserts | {REVISION:new}).items()]
+        if sum(len(r["id"].encode())+len(r["payload"].encode()) for r in rows) > 4*1024**2:
+            raise HTTPException(503,"Изменение превышает допустимый размер транзакции.")
+        result = self.pool.execute_with_retries("""
+            DECLARE $expected AS Utf8;
+            DECLARE $initial AS Bool;
+            DECLARE $rows AS List<Struct<id:Utf8,payload:Utf8>>;
+            DECLARE $ids AS List<Utf8>;
+            $old = SELECT payload FROM profiles_records WHERE id = '__revision__';
+            $count = SELECT COUNT(*) FROM $old;
+            $matched = SELECT COUNT(*) FROM $old WHERE payload = $expected;
+            $ok = (($count = 0) AND $initial) OR (($matched = 1) AND NOT $initial);
+            SELECT $ok AS matched;
+            DELETE FROM profiles_records WHERE id IN $ids AND $ok;
+            UPSERT INTO profiles_records
+                SELECT id,payload FROM AS_TABLE($rows) WHERE $ok;
+            """, {"$expected":expected or "", "$initial":expected is None, "$rows":rows,"$ids":deletes})
+        if not result[0].rows[0].matched:
+            raise Conflict()
+        # Verify the committed revision during integration; never silently accept
+        # an empty/failed transaction. Concurrent later writes are valid.
+        return new
 
 
 class YdbDirectory(Directory):
