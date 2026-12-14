@@ -60,7 +60,7 @@ class S3:
         return dict(Bucket=self.bucket, Key="profiles/" + key)
 
     def put(self, key, data):
-        self.client.put_object(**self.args(key), Body=data, ContentType="image/webp")
+        self.client.put_object(**self.args(key), Body=data, ContentType="image/webp", CacheControl="no-store")
 
     def get(self, key):
         return self.client.get_object(**self.args(key))["Body"].read()
@@ -92,4 +92,4 @@ class S3:
         self.client.delete_object(**self.staging_args(key))
 
     def download_url(self,key):
-        return self.client.generate_presigned_url("get_object",Params=self.args(key),ExpiresIn=30)
+        return self.client.generate_presigned_url("get_object",Params={**self.args(key),"ResponseCacheControl":"no-store"},ExpiresIn=30)

@@ -28,12 +28,17 @@ jobs:
       - run: python -m pip install -r players_api/requirements-cloud.txt
       - run: python -m unittest -v players_api.test_service players_api.test_serverless
       - run: |
-          docker run -d --rm --name profiles-ydb -h localhost -p 127.0.0.1:2136:2136 -e YDB_GRPC_ENABLE_TLS=0 -e YDB_USE_IN_MEMORY_PDISKS=true ydbplatform/local-ydb:latest
-          YDB_ENDPOINT=grpc://localhost:2136 YDB_DATABASE=/local python -m players_api.ydb_smoke
-      - if: always()
-        run: docker rm -f profiles-ydb || true
+          node --input-type=module --check < js/social.js
+          node --input-type=module --check < js/players.js
       - run: docker build --file Dockerfile.profiles --tag profiles:test .
       - run: docker run --rm --entrypoint python profiles:test -c "import ydb, boto3; from players_api.service import production; print('Cloud image imports OK')"
+      - run: |
+          docker run -d --rm --name profiles-ydb -h localhost -p 127.0.0.1:2136:2136 -e YDB_GRPC_ENABLE_TLS=0 -e YDB_PDISK_SIZE=4GB ydbplatform/local-ydb@sha256:9e46fd45875551a75bcf34d0bb9ca0baa1d8763a4ccf2070af45f4467c4b7402
+          YDB_ENDPOINT=grpc://localhost:2136 YDB_DATABASE=/local python -m players_api.ydb_smoke
+      - if: failure()
+        run: docker logs --tail 100 profiles-ydb || true
+      - if: always()
+        run: docker rm -f profiles-ydb || true
   deploy:
     needs: verify
     if: github.ref == 'refs/heads/main' && vars.PROFILES_CLOUD_ENABLED == 'true'
@@ -74,6 +79,7 @@ jobs:
           revision-zone-requests-limit: '2'
           revision-env: |
             PROFILE_BACKEND=ydb
+            PROFILE_BUILD_SHA=${{ github.sha }}
             PROFILE_SEASON=3
             SITE_ORIGIN=https://pipinders.ru
             YDB_ENDPOINT=${{ vars.YDB_ENDPOINT }}
@@ -86,4 +92,6 @@ jobs:
             AWS_ACCESS_KEY_ID=${{ vars.PROFILES_LOCKBOX_ID }}/${{ vars.PROFILES_LOCKBOX_VERSION }}/s3_access_key
             AWS_SECRET_ACCESS_KEY=${{ vars.PROFILES_LOCKBOX_ID }}/${{ vars.PROFILES_LOCKBOX_VERSION }}/s3_secret_key
       - name: Health check
-        run: curl --fail --silent --show-error --retry 3 --max-time 25 https://api.pipinders.ru/healthz
+        run: |
+          curl --fail --silent --show-error --retry 3 --max-time 25 https://api.pipinders.ru/healthz |
+            python -c 'import json,os,sys; d=json.load(sys.stdin); assert d["ok"] and d["backend"]=="ydb" and d["build"]==os.environ["GITHUB_SHA"]'

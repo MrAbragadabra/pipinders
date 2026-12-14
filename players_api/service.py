@@ -341,7 +341,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
     def health():
         with store.db() as db:
             db.execute("SELECT 1 FROM settings WHERE id=1").fetchone()
-        return {"ok": True}
+        return {"ok": True, **({"backend":"ydb","build":os.getenv("PROFILE_BUILD_SHA","local")} if cloud else {})}
 
     @app.get("/metrics")
     def prometheus(request: Request):

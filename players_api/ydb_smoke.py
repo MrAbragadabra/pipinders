@@ -1,6 +1,7 @@
 """Exercise the actual SDK against an isolated local YDB instance only."""
 import os
 import tempfile
+import time
 from pathlib import Path
 import ydb
 from .ydb_store import YdbRecords, YdbDirectory, initialize
@@ -11,6 +12,14 @@ def main():
     if os.environ.get("YDB_ENDPOINT")!="grpc://localhost:2136" or os.environ.get("YDB_DATABASE")!="/local":
         raise RuntimeError("Local disposable database only")
     backend=YdbRecords(credentials=ydb.AnonymousCredentials(),wait=90)
+    # Discovery may succeed seconds before the local storage pools exist.
+    for attempt in range(45):
+        try:
+            backend.schema()
+            break
+        except ydb.issues.BadRequest as exc:
+            if "storage pools" not in str(exc) or attempt==44: raise
+            time.sleep(2)
     with tempfile.TemporaryDirectory() as temp:
         storage=Local(Path(temp))
         initialize(backend,storage)

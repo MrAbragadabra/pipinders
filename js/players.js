@@ -157,8 +157,10 @@ async function loadDetails() {
   const seq = ++version;
   const uid = selected;
   try {
-    const seasonData = seasonCache && Date.now()-seasonCacheAt < 300000 ? seasonCache : await request('/v1/seasons');
-    seasonCache = seasonData; seasonCacheAt = Date.now(); lastDetails = Date.now();
+    if (!seasonCache || Date.now()-seasonCacheAt >= 300000) {
+      seasonCache = await request('/v1/seasons'); seasonCacheAt = Date.now();
+    }
+    const seasonData = seasonCache; lastDetails = Date.now();
     if (seq !== version || uid !== selected) return;
     const chosen = seasonData.seasons.some(s => String(s.id) === String(profileSeason)) ? profileSeason : String(seasonData.active);
     $('profileSeason').replaceChildren(...seasonData.seasons.map(s => new Option('Сезон ' + s.id + (s.id === seasonData.active ? ' · текущий' : ''), s.id)));
