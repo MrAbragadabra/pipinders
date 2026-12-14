@@ -13,6 +13,9 @@ def main():
     p.add_argument("--confirm",action="store_true",required=True)
     args=p.parse_args()
     if args.sqlite and not args.sqlite.is_file(): p.error("SQLite source not found")
-    print("Initialized revision:",initialize(YdbRecords(),S3(os.environ["S3_BUCKET"]),args.sqlite))
+    import ydb.iam
+    keyfile=os.getenv("YDB_SERVICE_ACCOUNT_KEY_FILE_CREDENTIALS")
+    credentials=ydb.iam.ServiceAccountCredentials.from_file(keyfile) if keyfile else None
+    print("Initialized revision:",initialize(YdbRecords(credentials=credentials),S3(os.environ["S3_BUCKET"]),args.sqlite))
 
 if __name__=="__main__": main()

@@ -53,7 +53,7 @@ class S3:
         self.client = boto3.client(
             "s3", endpoint_url=os.getenv("S3_ENDPOINT"), region_name=os.getenv("AWS_DEFAULT_REGION"),
             config=Config(connect_timeout=4, read_timeout=15, retries={"max_attempts": 2},
-                          request_checksum_calculation="when_required", s3={"addressing_style":"path"}),
+                          request_checksum_calculation="when_required", signature_version="s3v4", s3={"addressing_style":"path"}),
         )
 
     def args(self, key):

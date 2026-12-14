@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -389,7 +390,16 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
 
     @app.post("/v1/login")
     def login(payload: dict[str, str], request: Request, response: Response):
-        token, uid = store.redeem(request.client.host, payload.get("code", "").strip().upper())
+        ip = request.client.host
+        if cloud:
+            # API Gateway appends the authentic address at the right edge. The
+            # container must be private and callable only by the gateway SA.
+            forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+            try:
+                ip = str(ipaddress.ip_address(forwarded))
+            except ValueError:
+                pass
+        token, uid = store.redeem(ip, payload.get("code", "").strip().upper())
         response.set_cookie(cookie, token, max_age=SESSION, httponly=True,
                             secure=not demo, samesite="strict", path="/")
         return {"id": uid}

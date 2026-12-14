@@ -1,2 +1,2 @@
 -r requirements.txt
-ydb>=3.20,<4
+ydb==3.39.0

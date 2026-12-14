@@ -83,12 +83,12 @@ class Conflict(Exception):
 
 
 class YdbRecords:
-    def __init__(self):
+    def __init__(self, *, credentials=None, wait=10):
         import ydb
         import ydb.iam
         self.driver = ydb.Driver(endpoint=os.environ["YDB_ENDPOINT"], database=os.environ["YDB_DATABASE"],
-                                 credentials=ydb.iam.MetadataUrlCredentials())
-        self.driver.wait(fail_fast=True, timeout=10)
+                                 credentials=credentials if credentials is not None else ydb.iam.MetadataUrlCredentials())
+        self.driver.wait(fail_fast=True, timeout=wait)
         self.pool = ydb.QuerySessionPool(self.driver, size=4)
 
     def schema(self):
