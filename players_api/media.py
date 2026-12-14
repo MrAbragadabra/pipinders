@@ -53,7 +53,7 @@ class S3:
         self.client = boto3.client(
             "s3", endpoint_url=os.getenv("S3_ENDPOINT"), region_name=os.getenv("AWS_DEFAULT_REGION"),
             config=Config(connect_timeout=4, read_timeout=15, retries={"max_attempts": 2},
-                          request_checksum_calculation="when_required"),
+                          request_checksum_calculation="when_required", s3={"addressing_style":"path"}),
         )
 
     def args(self, key):
@@ -67,3 +67,29 @@ class S3:
 
     def delete(self, key):
         self.client.delete_object(**self.args(key))
+
+    def staging_args(self,key):
+        return dict(Bucket=self.bucket,Key="staging/"+key)
+
+    def upload_form(self,key,size,ttl):
+        return self.client.generate_presigned_post(self.bucket,"staging/"+key,
+            Conditions=[["content-length-range",1,size]], ExpiresIn=ttl)
+
+    def read_staging(self,key,size):
+        response = self.client.get_object(**self.staging_args(key))
+        stream = response["Body"]
+        try:
+            if response["ContentLength"] != size:
+                raise ValueError("Unexpected upload size")
+            raw = stream.read(size+1)
+            if len(raw) != size:
+                raise ValueError("Incomplete upload")
+            return raw
+        finally:
+            stream.close()
+
+    def delete_staging(self,key):
+        self.client.delete_object(**self.staging_args(key))
+
+    def download_url(self,key):
+        return self.client.generate_presigned_url("get_object",Params=self.args(key),ExpiresIn=30)

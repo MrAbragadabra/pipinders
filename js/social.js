@@ -156,7 +156,6 @@ export function community({ request, api, refresh, selectProfileSeason }) {
       open.target = '_blank';
       open.rel = 'noopener';
       const img = new Image();
-      img.crossOrigin = 'use-credentials';
       img.alt = 'Снимок ' + names.get(photo.owner);
       img.src = open.href + '?thumb=true';
       img.loading = 'lazy';

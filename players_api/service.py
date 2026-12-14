@@ -24,7 +24,7 @@ from .migrations import migrate
 from .monitoring import Metrics
 
 SESSION = 30 * 86400
-STALE = 45
+STALE = 150
 
 
 class Stats(BaseModel):
@@ -209,7 +209,7 @@ class Directory:
     @staticmethod
     def used(db, owner):
         return db.execute("""SELECT COALESCE(SUM(size),0) FROM photos
-                             WHERE owner=? AND state IN ('ready','pending')""", (owner,)).fetchone()[0]
+                             WHERE owner=? AND state IN ('ready','pending','processing')""", (owner,)).fetchone()[0]
 
     def upload(self, owner, raw):
         full, thumb = encode(raw)
@@ -247,6 +247,8 @@ class Directory:
         try:
             self.storage.delete(key)
             self.storage.delete(key + "-thumb")
+            if getattr(self,"direct_uploads",False):
+                self.storage.delete_staging(key)
         except Exception:
             logging.exception("Pending storage cleanup for %s", key)
             return
@@ -256,12 +258,12 @@ class Directory:
     def cleanup(self):
         with self.db() as db:
             keys = db.execute("""SELECT id FROM photos WHERE state='deleting'
-                                 OR (state='pending' AND created<?)""", (time.time() - 3600,)).fetchall()
+                                 OR (state IN ('pending','processing') AND created<?)""", (time.time() - 3600,)).fetchall()
         for row in keys:
             self.remove_objects(row[0])
 
 
-def create(directory, origin, secret, *, demo=False, metrics_token=None):
+def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=False):
     if len(secret) < 32 or (not demo and not origin.startswith("https://")):
         raise ValueError("Check site origin and bridge secret")
     @asynccontextmanager
@@ -273,6 +275,9 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
                     await run_in_threadpool(directory.cleanup)
                 except Exception:
                     logging.exception("Periodic storage cleanup failed")
+        if cloud:
+            yield
+            return
         task = asyncio.create_task(cleanup_loop())
         try:
             yield
@@ -286,6 +291,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
     cookie = "pp_demo" if demo else "__Host-pp"
     store = directory
+    store.direct_uploads = cloud
     # A single large image can require hundreds of MiB during decoding.
     upload_slots = asyncio.Semaphore(1)
     metrics = Metrics()
@@ -307,7 +313,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
                 if path == "/v1/photos":
                     limit = QUOTA
                 elif path in ("/v1/bridge/snapshot", "/v1/bridge/code"):
-                    limit = 32 * 1024**2
+                    limit = 2 * 1024**2 if cloud else 32 * 1024**2
                 length = request.headers.get("content-length", "")
                 if not length.isdecimal() or len(length) > 10 or int(length) > limit:
                     return Response(status_code=413)
@@ -357,6 +363,14 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
         return uid
 
     social.register(app, store, viewer, owner)
+    if cloud:
+        from .direct_upload import register
+        register(app,store,owner)
+
+        @app.post('/v1/bridge/cleanup')
+        def cleanup():
+            store.cleanup()
+            return {'ok':True}
 
     @app.post("/v1/bridge/snapshot")
     def snapshot(payload: Snapshot):
@@ -391,7 +405,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
     def players(me=Depends(viewer)):
         with store.db() as db:
             flags = social.settings(db)
-            result = dict(me=me, admin=me in ADMINS, fresh=False, players=[], demo=demo, season=store.season, **flags)
+            result = dict(me=me, admin=me in ADMINS, fresh=False, players=[], demo=demo, season=store.season, directUploads=cloud, **flags)
             if not flags["social"] and me not in ADMINS:
                 return result
             beat = db.execute("SELECT at FROM heartbeat").fetchone()
@@ -434,6 +448,8 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
 
     @app.post("/v1/photos")
     async def upload(request: Request, uid=Depends(owner)):
+        if cloud:
+            raise HTTPException(405, 'Используйте прямую загрузку.')
         with store.db() as db:
             social.allow_upload(db, uid)
             limit = social.quota(db, uid)
@@ -457,7 +473,11 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
             if not row or (row["state"] != "ready" and not (row["state"] == "quarantined" and me in ADMINS)):
                 raise HTTPException(404)
             social.visible(db, me, row["owner"])
-        return Response(store.storage.get(key + ("-thumb" if thumb else "")), media_type="image/webp")
+        object_key = key + ("-thumb" if thumb else "")
+        if cloud:
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse(store.storage.download_url(object_key),status_code=307)
+        return Response(store.storage.get(object_key), media_type="image/webp")
 
     @app.delete("/v1/photos/{photo}")
     def delete(photo: UUID, uid=Depends(owner)):
@@ -481,6 +501,11 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
 
 
 def production():
+    if os.getenv("PROFILE_BACKEND") == "ydb":
+        from .ydb_store import YdbDirectory, YdbRecords
+        store = YdbDirectory(YdbRecords(), S3(os.environ["S3_BUCKET"]), season=int(os.getenv("PROFILE_SEASON","3")))
+        return create(store,os.getenv("SITE_ORIGIN","https://pipinders.ru"),os.environ["PIPINDERS_BRIDGE_TOKEN"],
+                      metrics_token=os.getenv("PROFILE_METRICS_TOKEN"),cloud=True)
     root = Path(os.environ["PROFILE_DATA"]).resolve()
     if root.is_relative_to(Path(__file__).resolve().parents[1]):
         raise ValueError("PROFILE_DATA must be outside the website")

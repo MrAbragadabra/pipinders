@@ -5,7 +5,8 @@ const $ = id => document.getElementById(id);
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const api = local ? '' : 'https://api.pipinders.ru';
 const pages = community({ request, api, refresh, selectProfileSeason });
-let enabled = true, administrator = false;
+let enabled = true, administrator = false, directUploads = false;
+let lastDetails = 0, lastRating = 0, seasonCache = null, seasonCacheAt = 0;
 const mobile = matchMedia('(max-width: 800px)');
 const world = { overworld: 'Верхний мир', nether: 'Незер', end: 'Энд', other: 'Другой мир' };
 const titles = {
@@ -39,7 +40,7 @@ async function request(path, method = 'GET', body) {
     method, credentials: 'include', cache: 'no-store',
     headers: body && !file ? { 'Content-Type': 'application/json' } : {},
     body: file ? body : JSON.stringify(body),
-    signal: AbortSignal.timeout(file ? 180000 : 10000),
+    signal: AbortSignal.timeout(file ? 180000 : path.endsWith('/finish') ? 55000 : 10000),
   }).catch(() => { throw Error('Нет связи с сервером. Попробуй позже.'); });
   const result = await response.json().catch(() => null);
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
@@ -128,7 +129,7 @@ function renderDetails(previous) {
     $('quota').value = used;
     $('add').disabled = uploading || !details.canUpload;
     $('uploadHint').textContent = details.canUpload ?
-      'Снимки видны всем. До 100 МБ на файл. Открой снимок, чтобы сделать его обложкой.' :
+      'Снимки видны всем. До ' + (directUploads ? '16 МиБ' : '100 МБ') + ' на файл. Открой снимок, чтобы сделать его обложкой.' :
       'Загрузка скриншотов отключена.';
   }
   if (JSON.stringify(previous?.photos) !== JSON.stringify(photos)) {
@@ -156,7 +157,8 @@ async function loadDetails() {
   const seq = ++version;
   const uid = selected;
   try {
-    const seasonData = await request('/v1/seasons');
+    const seasonData = seasonCache && Date.now()-seasonCacheAt < 300000 ? seasonCache : await request('/v1/seasons');
+    seasonCache = seasonData; seasonCacheAt = Date.now(); lastDetails = Date.now();
     if (seq !== version || uid !== selected) return;
     const chosen = seasonData.seasons.some(s => String(s.id) === String(profileSeason)) ? profileSeason : String(seasonData.active);
     $('profileSeason').replaceChildren(...seasonData.seasons.map(s => new Option('Сезон ' + s.id + (s.id === seasonData.active ? ' · текущий' : ''), s.id)));
@@ -256,9 +258,10 @@ async function refresh() {
     const data = await request('/v1/players');
     if (seq !== listing) return;
     const changed = me !== data.me || administrator !== data.admin || enabled !== data.social;
-    if (changed) profileSeason = null;
+    if (changed) { profileSeason = null; seasonCache = null; }
     if (administrator && !data.admin) pages.reset();
     administrator = data.admin;
+    directUploads = !!data.directUploads;
     enabled = data.social;
 
     const oldList = JSON.stringify(players);
@@ -278,8 +281,8 @@ async function refresh() {
     $('live').disabled = !fresh;
     if (!fresh) filter(false);
     if (!changed && oldFresh === fresh && oldList === JSON.stringify(players)) {
-      if (!$('rating').hidden) pages.rating();
-      if (selected && !$('viewer').open && !uploading) loadDetails();
+      if (!$('rating').hidden && Date.now()-lastRating > 300000) { lastRating=Date.now(); pages.rating(); }
+      if (selected && !$('viewer').open && !uploading && Date.now()-lastDetails>120000) loadDetails();
     } else route(changed);
   } catch (error) {
     if (seq !== listing) return;
@@ -370,10 +373,20 @@ $('files').onchange = async () => {
     let remaining = (details.limit ?? Infinity) - details.used;
     for (const file of files) {
       if (uid !== me || selected !== uid) break;
-      if (file.size > 104857600) throw Error('Один файл должен быть не больше 100 МБ.');
+      if (file.size > (directUploads ? 16777216 : 104857600)) throw Error('Один файл должен быть не больше ' + (directUploads ? 16 : 100) + ' МиБ.');
       if (file.size > remaining) throw Error('Не хватает места в галерее.');
       $('uploadStatus').textContent = 'Загрузка ' + (count + 1) + ' из ' + files.length + '…';
-      await request('/v1/photos', 'POST', file);
+      if (directUploads) {
+        const ticket = await request('/v1/upload/start','POST',{size:file.size});
+        const target = new URL(ticket.url);
+        if (target.protocol !== 'https:' || !(target.hostname === 'storage.yandexcloud.net' || target.hostname.endsWith('.storage.yandexcloud.net'))) throw Error('Неверный адрес хранилища.');
+        const form = new FormData();
+        for (const [k,v] of Object.entries(ticket.fields)) form.append(k,v);
+        form.append('file',file);
+        const uploaded = await fetch(target,{method:'POST',body:form,credentials:'omit',signal:AbortSignal.timeout(120000)});
+        if (!uploaded.ok) throw Error('Ошибка передачи снимка в хранилище.');
+        await request('/v1/upload/'+ticket.id+'/finish','POST',{});
+      } else await request('/v1/photos', 'POST', file);
       remaining -= file.size;
       count++;
     }
@@ -429,5 +442,5 @@ $('pin').onclick = async () => {
 };
 document.querySelectorAll('.close').forEach(button => button.onclick = () => button.closest('dialog').close());
 refresh();
-setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+setInterval(() => { if (!document.hidden) refresh(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

@@ -74,6 +74,7 @@ def template(storage, season=3):
     with tempfile.TemporaryDirectory() as tmp:
         base = Directory(Path(tmp)/"schema.db", storage, start_closed=True, season=season)
         with base.db() as db:
+            db.execute('PRAGMA journal_mode=DELETE')
             return db.serialize()
 
 
@@ -101,7 +102,7 @@ class YdbRecords:
 
     def snapshot(self):
         result = self.pool.execute_with_retries("SELECT id,payload FROM profiles_records;")
-        rows = {r.id:r.payload for r in result[0].rows}
+        rows = {r.id:r.payload for result_set in result for r in result_set.rows}
         return rows.pop(REVISION, None), rows
 
     def commit(self, expected, upserts, deletes):

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://textures.minecraft.net https://api.pipinders.ru; connect-src 'self' https://api.pipinders.ru; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://textures.minecraft.net https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; connect-src 'self' https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
@@ -116,7 +116,7 @@
         <section id="profile" aria-label="Профиль игрока" tabindex="-1" hidden>
           <button class="back subtle" id="back">← Все игроки</button>
           <div class="identity" id="identity">
-            <img id="cover" alt="" crossorigin="use-credentials" hidden>
+            <img id="cover" alt="" hidden>
             <div id="portrait"></div>
             <div class="details">
               <small id="role"></small>
