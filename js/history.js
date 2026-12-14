@@ -27,6 +27,7 @@
   const score = (p, k) => k === 'awards' ? p.earned.length : p.stats[k];
   function field(text, control) {
     const label = el('label', '', 'history-field');
+    control.setAttribute('aria-label', text);
     label.append(el('span', text), control); return label;
   }
   function select(options) {
