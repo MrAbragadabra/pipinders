@@ -108,6 +108,7 @@ class YdbRecords:
     def commit(self, expected, upserts, deletes):
         # One serializable YQL request. No separate transaction commit RPC.
         # The revision is changed last, so both mutations use the same guard.
+        import ydb
         new = uuid4().hex
         rows = [{"id":k,"payload":v} for k,v in (upserts | {REVISION:new}).items()]
         if sum(len(r["id"].encode())+len(r["payload"].encode()) for r in rows) > 4*1024**2:
@@ -125,7 +126,10 @@ class YdbRecords:
             DELETE FROM profiles_records WHERE id IN $ids AND $ok;
             UPSERT INTO profiles_records
                 SELECT id,payload FROM AS_TABLE($rows) WHERE $ok;
-            """, {"$expected":expected or "", "$initial":expected is None, "$rows":rows,"$ids":deletes})
+            """, {"$expected":ydb.TypedValue(expected or "", ydb.PrimitiveType.Utf8),
+                  "$initial":expected is None,
+                  "$rows":ydb.TypedValue(rows, ydb.ListType(ydb.StructType().add_member("id", ydb.PrimitiveType.Utf8).add_member("payload", ydb.PrimitiveType.Utf8))),
+                  "$ids":ydb.TypedValue(deletes, ydb.ListType(ydb.PrimitiveType.Utf8))})
         if not result[0].rows[0].matched:
             raise Conflict()
         # Verify the committed revision during integration; never silently accept
