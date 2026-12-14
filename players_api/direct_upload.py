@@ -1,5 +1,6 @@
 """Direct upload protocol: private staging, bounded signed POST, server-side decode."""
 import time
+import logging
 from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException
@@ -15,6 +16,19 @@ TICKET_TTL = 120
 class Ticket(BaseModel):
     model_config = ConfigDict(extra="forbid")
     size: int = Field(strict=True, gt=0, le=MAX_UPLOAD)
+
+
+def discard_unfinished(store,key):
+    # A transport error may follow a committed ready transition. Do not delete
+    # a verified photo solely because the client did not receive confirmation.
+    try:
+        with store.db(True) as db:
+            row=db.execute("SELECT state FROM photos WHERE id=?",(key,)).fetchone()
+            if not row or row[0]=="ready": return
+            db.execute("UPDATE photos SET state='deleting' WHERE id=?",(key,))
+        store.remove_objects(key)
+    except Exception:
+        logging.warning("Cloud upload cleanup deferred")
 
 
 def register(app, store, owner):
@@ -33,7 +47,7 @@ def register(app, store, owner):
         try:
             form = store.storage.upload_form(key, body.size, TICKET_TTL)
         except Exception:
-            store.remove_objects(key)
+            discard_unfinished(store,key)
             raise HTTPException(503,"Хранилище недоступно.") from None
         return {"id":key,"url":form["url"],"fields":form["fields"],"expiresIn":TICKET_TTL}
 
@@ -71,10 +85,10 @@ def register(app, store, owner):
                     raise HTTPException(413,"Квота изменилась.")
                 db.execute("UPDATE photos SET state='ready' WHERE id=? AND state='processing'",(key,))
         except HTTPException:
-            store.remove_objects(key)
+            discard_unfinished(store,key)
             raise
         except Exception:
-            store.remove_objects(key)
+            discard_unfinished(store,key)
             raise HTTPException(503,"Не удалось обработать загрузку.") from None
         # The signed form can be replayed until expiry, but only into staging.
         # A bucket lifecycle rule must remove any replayed/orphaned staging keys.

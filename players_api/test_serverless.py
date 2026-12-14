@@ -1,5 +1,8 @@
 """Offline contract tests. Real YDB and Object Storage still require cloud acceptance."""
 import io
+import base64
+import json
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,6 +71,19 @@ class CloudContract(unittest.TestCase):
         raw=io.BytesIO()
         Image.new("RGB",(32,32)).save(raw,"PNG")
         self.raw=raw.getvalue()
+
+    def test_signed_form_exact_key_and_size(self):
+        from .media import S3
+        with patch.dict("os.environ",{"AWS_ACCESS_KEY_ID":"fake-test-key",
+            "AWS_SECRET_ACCESS_KEY":"fake-test-secret","AWS_DEFAULT_REGION":"ru-central1",
+            "S3_ENDPOINT":"https://storage.yandexcloud.net"}):
+            storage=S3("test-profiles")
+            form=storage.upload_form("ticket-key",1234,120)
+        policy=json.loads(base64.b64decode(form["fields"]["policy"]))
+        self.assertIn(["content-length-range",1,1234],policy["conditions"])
+        self.assertIn({"key":"staging/ticket-key"},policy["conditions"])
+        self.assertEqual(form["fields"]["key"],"staging/ticket-key")
+        self.assertIn("x-amz-signature",form["fields"])
 
     def test_persistence_restart_and_no_overwrite(self):
         second=YdbDirectory(self.backend,self.storage)
