@@ -1,0 +1,85 @@
+"""Direct upload protocol: private staging, bounded signed POST, server-side decode."""
+import time
+from uuid import UUID, uuid4
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import social
+from .media import encode
+
+MAX_UPLOAD = 16 * 1024**2
+TICKET_TTL = 120
+
+
+class Ticket(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    size: int = Field(strict=True, gt=0, le=MAX_UPLOAD)
+
+
+def register(app, store, owner):
+    @app.post("/v1/upload/start")
+    def start(body: Ticket, uid=Depends(owner)):
+        key = str(uuid4())
+        with store.db(True) as db:
+            social.allow_upload(db, uid)
+            if db.execute("SELECT 1 FROM photos WHERE owner=? AND state IN ('pending','processing')", (uid,)).fetchone():
+                raise HTTPException(409, "Предыдущая загрузка ещё не завершена.")
+            limit = social.quota(db, uid)
+            if limit is not None and store.used(db, uid) + body.size > limit:
+                raise HTTPException(413, "Не хватает места в галерее.")
+            db.execute("INSERT INTO photos(id,owner,size,created,state) VALUES(?,?,?,?,'pending')",
+                       (key,uid,body.size,time.time()))
+        try:
+            form = store.storage.upload_form(key, body.size, TICKET_TTL)
+        except Exception:
+            store.remove_objects(key)
+            raise HTTPException(503,"Хранилище недоступно.") from None
+        return {"id":key,"url":form["url"],"fields":form["fields"],"expiresIn":TICKET_TTL}
+
+    @app.post("/v1/upload/{ticket}/finish")
+    def finish(ticket: UUID, uid=Depends(owner)):
+        key = str(ticket)
+        with store.db(True) as db:
+            social.allow_upload(db, uid)
+            row = db.execute("SELECT owner,size,state,created FROM photos WHERE id=?", (key,)).fetchone()
+            if not row or row["owner"] != uid:
+                raise HTTPException(404)
+            if row["state"] == "ready":
+                return {"id":key}
+            if row["state"] != "pending" or time.time()-row["created"] > TICKET_TTL+60:
+                raise HTTPException(409,"Загрузка просрочена или уже обрабатывается.")
+            reserved = row["size"]
+            db.execute("UPDATE photos SET state='processing',created=? WHERE id=?", (time.time(),key))
+        try:
+            raw = store.storage.read_staging(key, reserved)
+            full, thumb = encode(raw)
+            size = max(len(raw),len(full))
+            with store.db(True) as db:
+                social.allow_upload(db, uid)
+                limit = social.quota(db, uid)
+                if limit is not None and store.used(db,uid)-reserved+size > limit:
+                    raise HTTPException(413,"Не хватает места в галерее.")
+                db.execute("UPDATE photos SET size=?,stored_bytes=? WHERE id=? AND state='processing'",
+                           (size,len(full)+len(thumb),key))
+            store.storage.put(key,full)
+            store.storage.put(key+"-thumb",thumb)
+            with store.db(True) as db:
+                social.allow_upload(db,uid)
+                limit = social.quota(db,uid)
+                if limit is not None and store.used(db,uid)>limit:
+                    raise HTTPException(413,"Квота изменилась.")
+                db.execute("UPDATE photos SET state='ready' WHERE id=? AND state='processing'",(key,))
+        except HTTPException:
+            store.remove_objects(key)
+            raise
+        except Exception:
+            store.remove_objects(key)
+            raise HTTPException(503,"Не удалось обработать загрузку.") from None
+        # The signed form can be replayed until expiry, but only into staging.
+        # A bucket lifecycle rule must remove any replayed/orphaned staging keys.
+        try:
+            store.storage.delete_staging(key)
+        except Exception:
+            pass
+        return {"id":key}
