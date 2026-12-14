@@ -16,7 +16,7 @@ def verify_history(root):
         if not path.is_file() or path.is_symlink():
             raise SystemExit(f"Missing or unsafe history file: {path.name}")
         raw = path.read_text(encoding="utf-8")
-        if re.search(r"\\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\b", raw, re.I):
+        if re.search(r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b", raw, re.I):
             raise SystemExit("UUID must not appear in static history")
         data = json.loads(raw)
         if set(data) != {"schema", "season", "pack", "players", "categories", "catalog"} or data["schema"] != 1 or data["season"] != season:
