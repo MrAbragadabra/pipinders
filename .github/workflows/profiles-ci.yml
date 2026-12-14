@@ -1,7 +1,7 @@
 name: Profiles API CI
 on:
   push:
-    branches: ['feature/social-production-hardening', 'feature/player-profiles', 'main']
+    branches: ['feature/serverless-profiles', 'feature/social-production-hardening', 'feature/player-profiles', 'main']
     paths: ['players_api/**', 'js/players.js', 'js/social.js', 'players.html', '.github/workflows/profiles-ci.yml']
   pull_request:
     branches: [main, feature/player-profiles]
@@ -23,7 +23,7 @@ jobs:
           cache: pip
           cache-dependency-path: players_api/requirements.txt
       - run: python -m pip install -r players_api/requirements.txt
-      - run: python -m unittest -v players_api.test_service
+      - run: python -m unittest -v players_api.test_service players_api.test_serverless
       - run: |
           node --input-type=module --check < js/social.js
           node --input-type=module --check < js/players.js

@@ -1,0 +1,17 @@
+openapi: 3.0.0
+info:
+  title: PIPINDERS Profiles API
+  version: 1.0.0
+paths:
+  /{proxy+}:
+    x-yc-apigateway-any-method:
+      parameters:
+        - name: proxy
+          in: path
+          required: true
+          schema:
+            type: string
+      x-yc-apigateway-integration:
+        type: serverless_containers
+        container_id: "<CONTAINER_ID>"
+        service_account_id: "<GATEWAY_SERVICE_ACCOUNT_ID>"
