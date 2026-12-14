@@ -108,25 +108,28 @@ class YdbRecords:
     def commit(self, expected, upserts, deletes):
         new = uuid4().hex
         def perform(session):
-            tx = session.transaction().begin()
+            tx = session.transaction()
             try:
-                with tx.execute("SELECT payload FROM profiles_records WHERE id = '__revision__';") as results:
+                with tx.execute("SELECT payload FROM profiles_records WHERE id = '__revision__';", commit_tx=False) as results:
                     found = [r.payload for result in results for r in result.rows]
                 if (found[0] if found else None) != expected:
                     raise Conflict()
                 # Bound parameter batches; all batches and revision are in one serializable transaction.
-                changes = [{"id":k,"payload":v} for k,v in (upserts | {REVISION:new}).items()]
+                changes = [{"id":k,"payload":v} for k,v in upserts.items()]
                 for i in range(0,len(changes),100):
                     with tx.execute("""DECLARE $rows AS List<Struct<id:Utf8,payload:Utf8>>;
                         UPSERT INTO profiles_records SELECT * FROM AS_TABLE($rows);""",
-                        {"$rows":changes[i:i+100]}) as result:
+                        {"$rows":changes[i:i+100]}, commit_tx=False) as result:
                         pass
                 for i in range(0,len(deletes),100):
                     with tx.execute("""DECLARE $ids AS List<Utf8>;
                         DELETE FROM profiles_records WHERE id IN $ids;""",
-                        {"$ids":deletes[i:i+100]}) as result:
+                        {"$ids":deletes[i:i+100]}, commit_tx=False) as result:
                         pass
-                tx.commit()
+                with tx.execute("""DECLARE $revision AS Utf8;
+                    UPSERT INTO profiles_records (id,payload) VALUES ('__revision__',$revision);""",
+                    {"$revision":new}, commit_tx=True) as result:
+                    pass
                 return new
             except Exception:
                 try: tx.rollback()
