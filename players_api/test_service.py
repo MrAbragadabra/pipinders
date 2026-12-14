@@ -46,6 +46,34 @@ class Profiles(unittest.TestCase):
         self.assertIn("HttpOnly", response.headers["set-cookie"])
         self.assertIn("Secure", response.headers["set-cookie"])
 
+    def test_security_origin_cookie_and_bridge_boundaries(self):
+        guest = TestClient(self.app, base_url="https://api.pipinders.ru")
+        self.assertEqual(guest.post("/v1/login", json={"code": "INVALID"}).status_code, 403)
+        denied = guest.post("/v1/bridge/snapshot", json={"players": []},
+                            headers={"Authorization": "Bearer " + "x"*40})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(denied.headers["cache-control"], "no-store")
+        self.assertEqual(guest.get("/v1/admin").status_code, 401)
+        self.assertEqual(guest.get("/openapi.json").status_code, 404)
+        for origin, expected in [(ORIGIN, 200), ("https://evil.invalid", 400)]:
+            reply = guest.options("/v1/login", headers={
+                "Origin": origin, "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type"})
+            self.assertEqual(reply.status_code, expected)
+            self.assertEqual(reply.headers.get("access-control-allow-origin"), ORIGIN if expected == 200 else None)
+        code = self.issue(self.a)
+        reply = self.api.post("/v1/login", json={"code": code})
+        self.assertEqual(reply.status_code, 200)
+        cookie = reply.headers["set-cookie"]
+        for flag in ("__Host-pp=", "HttpOnly", "Secure", "SameSite=strict", "Path=/"):
+            self.assertIn(flag, cookie)
+        self.assertNotIn("Domain=", cookie)
+        self.assertEqual(self.api.post("/v1/me", headers={"Origin":"https://evil.invalid"},
+                                       json={"title":"CSRF"}).status_code, 403)
+        self.assertEqual(self.api.post("/v1/admin/settings", json={"uploads":False}).status_code, 403)
+        self.assertEqual(self.api.post("/v1/me", json={"title":"A"*5000}).status_code, 413)
+        self.assertEqual(self.api.get("/v1/players").headers["cache-control"], "no-store")
+
     def test_identity_and_expiry(self):
         self.assertEqual(self.api.post("/v1/bridge/code", json=self.a).status_code, 403)
         self.assertEqual(self.api.post("/v1/login", headers={"origin": "https://other.invalid"},

@@ -286,7 +286,8 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
     cookie = "pp_demo" if demo else "__Host-pp"
     store = directory
-    upload_slots = asyncio.Semaphore(2)
+    # A single large image can require hundreds of MiB during decoding.
+    upload_slots = asyncio.Semaphore(1)
     metrics = Metrics()
     if metrics_token and len(metrics_token) < 32:
         raise ValueError('PROFILE_METRICS_TOKEN must contain at least 32 characters')
@@ -322,6 +323,9 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
         try:
             response = await call_next(request)
             status = response.status_code
+            response.headers.setdefault('Cache-Control', 'no-store')
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            response.headers['Referrer-Policy'] = 'no-referrer'
             return response
         finally:
             metrics.observe(request.url.path, status, time.monotonic() - start)
@@ -346,6 +350,10 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None):
     def owner(uid=Depends(viewer)):
         if not uid:
             raise HTTPException(401, "Войди через Minecraft.")
+        # Recheck hidden state for authenticated writes even after session lookup.
+        with store.db() as db:
+            if db.execute('SELECT 1 FROM members WHERE id=? AND hidden', (uid,)).fetchone():
+                raise HTTPException(403, 'Профиль недоступен.')
         return uid
 
     social.register(app, store, viewer, owner)

@@ -173,7 +173,13 @@ async function loadDetails() {
     $('status').textContent = '';
     renderDetails(previous);
   } catch (error) {
-    if (seq === version) $('status').textContent = error.message;
+    if (seq === version) {
+      details = null;
+      $('viewer').close();
+      $('content').hidden = $('customize').hidden = $('cover').hidden = $('titleText').hidden = true;
+      $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
+      $('status').textContent = error.message;
+    }
   }
 }
 
@@ -283,8 +289,15 @@ async function refresh() {
     $('online').textContent = 'Нет связи с сервером';
     $('online').classList.remove('active');
     $('live').disabled = true;
+    // Do not keep sensitive profile or moderation data visible on an unverified connection.
+    players = []; me = null; administrator = false; details = null; selected = null; version++;
+    pages.reset();
+    $('panel').hidden = $('panelLink').hidden = $('profile').hidden = $('content').hidden = true;
+    $('rating').hidden = true; $('ranking').replaceChildren(); $('viewer').close();
+    $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
+    $('signin').disabled = true; $('signout').hidden = true;
+    $('profiles').hidden = false;
     filter(false);
-    identity();
   }
 }
 function filter(live) {

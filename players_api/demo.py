@@ -1,6 +1,6 @@
 """Isolated localhost preview. No credentials, persistent data or production clients."""
 import secrets
-from .service import Category
+from .service import Category, Award
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid5, NAMESPACE_DNS
@@ -51,7 +51,8 @@ def preview(path):
             achievements=[dict(id=a if ":" in a else "minecraft:" + a, root=root, title=title)
                           for a, root, title in achievements[:10-i]],
         ))
-    store.publish(players, tabs)
+    catalog = [dict(id=a if ':' in a else 'minecraft:' + a, root=root, title=title) for a, root, title in achievements]
+    store.publish(players, tabs, [Award(**a) for a in catalog])
     for i, image in enumerate(sorted((ROOT / "gallery/season-2").glob("*.png"))):
         uid = str(players[0 if i < 6 else (1 if i < 8 else 2)].id)
         photo = store.upload(uid, image.read_bytes())
