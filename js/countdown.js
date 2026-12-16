@@ -99,7 +99,19 @@
         heading.textContent = 'Сезон открыт!';
         date.hidden = true;
         passed.closest('.launch-row').classList.add('season-open');
-        document.title = 'PIPINDERS — Третий сезон открыт';
+        const title = 'PIPINDERS — Третий сезон открыт | Minecraft-сервер';
+        const description = 'Третий сезон PIPINDERS открыт! Приватный Minecraft-сервер Java Edition 26.3. Почти ванильное выживание, только лицензия. Вход по заявке. Адрес: ' + host + '.';
+        document.title = title;
+        for (const [selector, value] of [
+          ['meta[name="description"]', description],
+          ['meta[property="og:title"]', title],
+          ['meta[property="og:description"]', description],
+          ['meta[name="twitter:title"]', title],
+          ['meta[name="twitter:description"]', description]
+        ]) {
+          document.querySelector(selector)?.setAttribute('content', value);
+        }
+        passed.closest('.launch')?.setAttribute('aria-label', 'Третий сезон открыт');
       }
       seasonDays.textContent = String(Math.max(0, Math.floor((now - target) / 86400000)));
       refreshStatus();
