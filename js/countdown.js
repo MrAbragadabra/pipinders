@@ -45,25 +45,10 @@
   }
 
   async function refreshStatus() {
-    if (pending || document.hidden || Date.now() - lastCheck < interval) return;
+    if (pending || document.hidden || performance.now() - lastCheck < interval) return;
     pending = true;
-    lastCheck = Date.now();
+    lastCheck = performance.now();
     try {
-      try {
-        const url = new URL('https://mcstatus.xyz/api/status');
-        url.search = new URLSearchParams({host, edition: 'java', port: '25565', mode: 'auto', timeout_ms: '5000'});
-        const { json, ok } = await fetchJson(url);
-        const data = json.data ?? json;
-        const count = playerCount(data);
-        if (ok && json.ok !== false && !json.error && data.online !== false && count !== null) {
-          setStatus('online', 'Сервер онлайн', count);
-          return;
-        }
-        if (ok && (json.online === false || data.online === false || json.status === 'offline')) {
-          setStatus('offline', 'Сервер офлайн');
-          return;
-        }
-      } catch (_) {}
       const { json, ok } = await fetchJson('https://api.mcstatus.io/v2/status/java/' + encodeURIComponent(host) + '?query=false');
       if (!ok) throw new Error('Status unavailable');
       if (json.online === false) {
