@@ -42,7 +42,25 @@
 }
 .countdown-value { font: clamp(33px,2.8vw,52px)/1 var(--block); color: var(--gold); }
 .countdown-unit { color: var(--muted); font: clamp(11px,.84vw,15px) var(--pixel); }
-.launch-passed { max-width: 370px; color: var(--gold); }
+.season-connect { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px 34px; min-width: 0; }
+.season-address { display: grid; justify-items: center; gap: 7px; min-width: 0; }
+.season-label, .season-copy-note { color: var(--muted); font: clamp(11px,.84vw,15px)/1.4 var(--pixel); }
+.season-copy { display: inline-flex; align-items: center; justify-content: center; gap: 12px; max-width: 100%; padding: 11px 15px; color: var(--gold); background: #232535; box-shadow: inset 0 3px #ffffff18, 0 4px #08080d; border: 2px solid #ffc44666; font: clamp(16px,1.5vw,25px)/1.25 var(--pixel); overflow-wrap: anywhere; }
+.season-copy:hover { filter: brightness(1.2); }
+.season-copy:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.season-copy svg { flex: 0 0 auto; }
+.season-stats { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 18px 30px; }
+.season-stats > div { display: grid; justify-items: center; gap: 5px; }
+.season-stats strong { color: var(--gold); font: clamp(25px,2.1vw,39px)/1 var(--block); }
+.season-state { color: var(--muted); font: 12px/1.35 var(--pixel); }
+.season-state[data-state="online"] { color: #80e899; }
+.season-state[data-state="offline"] { color: #ff9090; }
+.launch-row.season-open { flex-wrap: wrap; justify-content: center; }
+.season-open .launch-date h2 { color: #80e899; }
+@media (max-width: 760px) {
+  .season-connect { flex: 0 1 auto; flex-direction: column; width: 100%; }
+  .season-copy { padding: 12px; }
+}
 .hero-socials { gap: 12px; }
 .social {
   min-height: 48px;
