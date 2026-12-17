@@ -1,0 +1,14 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-staging-only",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "staging/"
+      },
+      "Expiration": {
+        "Days": 1
+      }
+    }
+  ]
+}

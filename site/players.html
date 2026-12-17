@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://textures.minecraft.net https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; connect-src 'self' https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Игроки | PIPINDERS</title>
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <script src="/js/theme.js?v=2"></script>
+  <link rel="stylesheet" href="/css/base.css?v=12">
+  <link rel="stylesheet" href="/css/players.css?v=2">
+  <script src="/js/theme-runtime.js?v=3" defer></script>
+  <script src="/js/gallery-image.js?v=3" defer></script>
+  <script type="module" src="/js/players.js?v=2"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержанию</a>
+  <header class="site-header">
+    <nav aria-label="Основное меню">
+      <a href="/#about">О сервере</a>
+      <a href="/#rules">Правила</a>
+      <a class="brand" href="/" aria-label="PIPINDERS — на главную"><span>PIPI</span>NDERS</a>
+      <a href="/players.html" aria-current="page">Игроки</a>
+      <a href="/gallery.html">Летопись</a>
+      <a href="/#apply">Заявка</a>
+    </nav>
+  </header>
+  <main id="main">
+    <div class="mast">
+      <div class="container">
+        <div>
+          <h1>ИГРОКИ</h1>
+          <p id="online" role="status">Обновляем список…</p>
+        </div>
+        <div class="account">
+          <button id="signin" class="action" disabled>Войти в профиль</button>
+          <button id="signout" class="subtle" hidden>Выйти</button>
+        </div>
+      </div>
+    </div>
+    <div class="container">
+      <p id="demo" hidden>Деморежим · Статистика и онлайн вымышлены. Скриншоты взяты из летописи.</p>
+      <p id="network" role="alert" hidden></p>
+      <nav class="sections" aria-label="Разделы сообщества">
+        <a id="profilesLink" href="#">Игроки</a>
+        <a id="ratingLink" href="#rating">Рейтинг</a>
+        <a id="panelLink" href="#admin" hidden>Управление</a>
+      </nav>
+      <p class="notice" id="paused" hidden>Раздел игроков временно закрыт. Данные профилей сохранены.</p>
+      <section id="rating" hidden aria-labelledby="ratingTitle">
+        <div class="toolbar">
+          <h2 id="ratingTitle">РЕЙТИНГ <span>ИГРОКОВ</span></h2>
+          <select id="ratingSeason" aria-label="Сезон рейтинга"></select>
+          <select id="metric" aria-label="Рейтинг по показателю">
+            <option value="awards">Достижения</option><option value="ticks">Время в игре</option>
+            <option value="walkCm">Путь пешком</option><option value="jumps">Прыжки</option>
+            <option value="mobs">Убито мобов</option><option value="kills">Победы в PvP</option>
+          </select>
+        </div>
+        <p id="rankingUpdated" aria-live="polite"></p>
+        <div id="ranking" aria-live="polite"></div>
+      </section>
+      <section id="panel" hidden aria-labelledby="adminTitle">
+        <h2 id="adminTitle">УПРАВЛЕНИЕ <span>СООБЩЕСТВОМ</span></h2>
+        <p id="adminMessage" role="status"></p>
+        <div class="admin-grid">
+          <div class="box">
+            <h3>Доступ</h3>
+            <label class="switch"><input type="checkbox" id="social">Социальная система</label>
+            <p>Если выключить, раздел будет доступен только администраторам. Синхронизация приостановится.</p>
+            <label class="switch"><input type="checkbox" id="uploads">Загрузка скриншотов</label>
+            <p>Действует для всех, включая администраторов. Просмотр и удаление останутся доступны.</p>
+            <label>Общая квота, МиБ <input id="defaultQuota" type="number" min="0" max="10240" step="1"></label>
+            <button id="saveDefaultQuota" type="button">Сохранить общую квоту</button>
+            <p id="storage"></p>
+          </div>
+          <div class="box">
+            <h3>Модерация профиля</h3>
+            <select id="member" aria-label="Игрок для модерации"></select>
+            <p id="memberUsage"></p>
+            <div class="controls">
+              <button id="manageTitle">Изменить титул</button>
+              <button id="resetCover">Снять обложку</button>
+            </div>
+            <div id="restrictions">
+              <label>Персональная квота, МиБ (пусто — общая) <input id="memberQuota" type="number" min="0" max="10240" step="1"></label>
+              <button id="saveMemberQuota" type="button">Сохранить квоту игрока</button>
+              <label class="switch"><input type="checkbox" id="hiddenProfile">Скрыть профиль и закрыть вход</label>
+              <label class="switch"><input type="checkbox" id="blocked">Запретить загрузку</label>
+              <label class="switch"><input type="checkbox" id="locked">Запретить смену титула и обложки</label>
+            </div>
+          </div>
+        </div>
+        <div class="toolbar">
+          <h3>Скриншоты</h3>
+          <label class="switch"><input type="checkbox" id="quarantine">Карантин</label>
+          <label class="switch"><input type="checkbox" id="onlyMember">Только выбранный игрок</label>
+        </div>
+        <div id="moderationPhotos"></div>
+        <div class="controls">
+          <button id="older" hidden>Дальше →</button><button id="newer" hidden>← Назад</button>
+        </div>
+        <details class="box"><summary>Журнал модерации</summary><ol id="audit"></ol></details>
+      </section>
+      <div class="layout" id="profiles">
+        <aside aria-label="Игроки сервера">
+          <input type="search" id="search" placeholder="Поиск по нику" aria-label="Поиск по нику" maxlength="16">
+          <div class="filters">
+            <button id="all" aria-pressed="true">Все</button>
+            <button id="live" aria-pressed="false">В сети</button>
+          </div>
+          <div id="roster"></div>
+        </aside>
+        <section id="profile" aria-label="Профиль игрока" tabindex="-1" hidden>
+          <button class="back subtle" id="back">← Все игроки</button>
+          <div class="identity" id="identity">
+            <img id="cover" alt="" hidden>
+            <div id="portrait"></div>
+            <div class="details">
+              <small id="role"></small>
+              <h2 id="nick"></h2>
+              <div id="titleText" hidden></div>
+              <div id="presence"></div>
+            </div>
+            <button id="share" aria-label="Скопировать ссылку на профиль" title="Скопировать ссылку">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 10V7l4-4h8v8l-4 4h-3M10 9H7l-4 4v8h8l4-4v-3M8 16l8-8"/></svg>
+            </button>
+          </div>
+          <div class="controls" id="customize" hidden>
+            <button id="editTitle">Мой титул</button>
+            <button id="clearCover">Снять обложку</button>
+          </div>
+          <div id="status" role="status"></div>
+          <div id="content" hidden>
+            <div class="toolbar"><label for="profileSeason">Статистика сезона</label><select id="profileSeason"></select><span id="seasonStatus"></span></div>
+            <div id="stats"></div>
+            <div class="tabs">
+              <button id="galleryTab" aria-pressed="true">Галерея <span></span></button>
+              <button id="awardsTab" aria-pressed="false">Достижения <span></span></button>
+            </div>
+            <div id="gallery">
+              <div id="manage" hidden>
+                <div><label for="quota" id="usage"></label><progress id="quota"></progress></div>
+                <input type="file" id="files" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                <button class="action" id="add">+ Добавить</button>
+                <small id="uploadHint">Снимки видны всем. Проверь, что в чате и на экране нет личных данных.</small>
+              </div>
+              <div id="uploadStatus" role="status"></div>
+              <div id="photos"></div>
+            </div>
+            <div id="achievements" hidden>
+              <div class="tools">
+                <select id="category" aria-label="Категория достижений"></select>
+                <input type="search" id="findAward" placeholder="Найти достижение" aria-label="Поиск по достижениям">
+                <button id="rare" aria-pressed="false">Сначала редкие</button>
+              </div>
+              <p id="rarityInfo"></p>
+              <label class="switch"><input type="checkbox" id="showLocked">Показать неполученные открытые достижения</label>
+              <div id="awards"></div>
+            </div>
+          </div>
+        </section>
+        <p id="empty" hidden>Выбери игрока, чтобы открыть его профиль.</p>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <a href="/">© PIPINDERS 2026</a>
+    <a href="/gallery.html">Летопись</a>
+    <a href="/privacy.html">Политика данных</a>
+    <label class="theme-picker" hidden><span>ТЕМА</span><select aria-label="Оформление сайта" data-theme-picker><option value="auto">Авто</option><option value="overworld">Overworld</option><option value="winter">Зима</option></select></label>
+  </footer>
+  <dialog id="auth" aria-labelledby="loginTitle">
+    <button class="close" aria-label="Закрыть">×</button>
+    <h3 id="loginTitle">Вход через Minecraft</h3>
+    <p>Зайди на сервер PIPINDERS и введи <strong>/pprofile</strong>. Скопируй код из чата. Он действует 5 минут.</p>
+    <form id="login">
+      <input id="code" aria-label="Код из игры" placeholder="Код из игры" maxlength="10" minlength="10" required autocomplete="one-time-code" autofocus>
+      <button class="action">Войти</button>
+    </form>
+    <select id="demoUser" hidden aria-label="Тестовый аккаунт">
+      <option value="0">MrAbragadabra</option><option value="1">MIKKUT</option><option value="2">Kedr_42</option>
+    </select>
+    <button class="subtle" id="sample" hidden>Получить тестовый код</button>
+    <p id="loginStatus" role="alert"></p>
+  </dialog>
+  <dialog id="titleDialog" aria-labelledby="titleHeading">
+    <button class="close" aria-label="Закрыть">×</button>
+    <h3 id="titleHeading">Личный титул</h3>
+    <form id="titleForm">
+      <input id="titleInput" maxlength="32" aria-label="Личный титул" placeholder="Например, Гроза криперов" autofocus>
+      <p>До 32 символов. Оставь поле пустым, чтобы снять титул.</p>
+      <div class="controls" id="suggestions"></div>
+      <button class="action">Сохранить</button>
+      <p id="titleError" role="alert"></p>
+    </form>
+  </dialog>
+  <dialog id="viewer" aria-label="Просмотр скриншотов">
+    <button class="close" aria-label="Закрыть">×</button>
+    <div id="stage">
+      <button id="prev" aria-label="Предыдущий скриншот">‹</button>
+      <img id="image" alt="Скриншот игрока">
+      <button id="next" aria-label="Следующий скриншот">›</button>
+    </div>
+    <div class="caption"><span id="counter"></span><button id="pin" hidden>На обложку</button><button id="remove" hidden>Удалить снимок</button></div>
+    <p id="photoStatus" role="alert"></p>
+  </dialog>
+</body>
+</html>

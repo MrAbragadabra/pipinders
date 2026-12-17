@@ -1,0 +1,11 @@
+**
+!Dockerfile.profiles
+!players_api/
+!players_api/*.py
+!players_api/requirements*.txt
+players_api/demo.py
+players_api/browser_test.py
+players_api/test_*.py
+players_api/history_*.py
+players_api/cloud_*.py
+players_api/ydb_smoke.py

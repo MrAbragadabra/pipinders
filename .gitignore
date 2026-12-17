@@ -15,3 +15,10 @@ _site/
 .venv/
 /playwright-report/
 /test-results/
+
+.env
+.env.*
+*.db
+*.sqlite*
+*.pem
+.profiles-bridge-token
