@@ -75,7 +75,7 @@
     const data = prepare(); if (!data) return;
     if (!apiUrl) {
       const href = `mailto:${email}?subject=${encodeURIComponent(subject(data))}&body=${encodeURIComponent(body(data))}`;
-      setStatus('Письмо подготовлено. Нажми «Отправить» в почтовом приложении. Если оно не открылось — скопируй заявку и отправь вручную.');
+      setStatus('Письмо подготовлено. Нажми «Отправить» в почтовом приложении. Если оно не открылось, скопируй заявку и отправь вручную.');
       if (href.length <= 1800) window.location.href = href;
       else setStatus('Заявка длинная. Скопируй её кнопкой ниже и отправь на ' + email + '.');
       return;
@@ -90,7 +90,7 @@
       const result = await response.json();
       if (!response.ok || result?.ok !== true || typeof result.id !== 'string') { const messages = {400:'Проверь заполнение полей.',403:'Повтори проверку «Я не робот».',429:'Слишком много запросов. Попробуй позже.',503:'Отправка временно недоступна.'}; setStatus((messages[response.status] || 'Не удалось подтвердить отправку.') + ' Данные остались в форме.', 'error'); return; }
       form.reset(); updateCount(); setStatus('Заявка отправлена! Мы рассмотрим её и свяжемся с тобой. Номер: ' + result.id, 'success');
-    } catch (err) { setStatus('Не удалось подтвердить доставку. Данные сохранены в форме; можно повторить позже или отправить вручную.', 'error'); }
+    } catch (err) { setStatus('Не удалось подтвердить доставку. Данные остались в форме. Попробуй позже или отправь заявку вручную.', 'error'); }
     finally { timeout.dispose(); busy = false; submit.disabled = true; copy.disabled = false; label.textContent = 'ОТПРАВИТЬ ЗАЯВКУ'; if (widgetId !== null) { try { window.smartCaptcha.reset(widgetId); } catch {} } }
   });
   copy.addEventListener('click', async () => {
