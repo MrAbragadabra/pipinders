@@ -9,3 +9,9 @@ __pycache__/
 .idea/
 dist/
 build/
+_site/
+/pipinders-build-*/
+.pytest_cache/
+.venv/
+/playwright-report/
+/test-results/
