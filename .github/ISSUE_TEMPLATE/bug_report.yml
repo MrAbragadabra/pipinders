@@ -4,7 +4,7 @@ title: "[Баг]: "
 body:
   - type: markdown
     attributes:
-      value: "Не публикуйте секреты и уязвимости. Для них используйте SECURITY.md."
+      value: "Не публикуйте секреты и подробности уязвимостей. Как сообщить об уязвимости, описано в SECURITY.md."
   - type: input
     id: page
     attributes:

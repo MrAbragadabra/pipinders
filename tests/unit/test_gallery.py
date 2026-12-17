@@ -6,8 +6,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from build_gallery import run
-from verify_site import verify
+from tools import build_gallery
+from tools.build_gallery import run
+from tools.verify_site import verify
 
 
 class GalleryTests(unittest.TestCase):
@@ -62,7 +63,7 @@ class GalleryTests(unittest.TestCase):
 
     def test_pixel_limit(self):
         self.photo('1.png')
-        with patch('build_gallery.MAX_PIXELS', 100):
+        with patch.object(build_gallery, 'MAX_PIXELS', 100):
             with self.assertRaises(SystemExit):
                 run(self.root)
 

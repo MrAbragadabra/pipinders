@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Run } from '../js/flight/run.js';
+import { Run } from '../../site/js/flight/run.js';
 
 test('each row has a reachable path of stars, including at top speed', () => {
   const run = new Run();

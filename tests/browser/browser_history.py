@@ -76,7 +76,6 @@ def run():
                 expect(page.locator("#gallery-lightbox")).not_to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), f"horizontal overflow at {width}"
             assert not errors, errors
-            page.screenshot(path=f"history-{width}.png",full_page=True)
             print(f"PASS Chromium {width}x{height}: both seasons, 8 rankings, all players, category progress, search, rarity, secret filtering, pagination, gallery, layout")
             page.close()
         page=browser.new_page()
