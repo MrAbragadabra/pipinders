@@ -75,9 +75,35 @@ async function send(path, method, body) {
   return result;
 }
 
+const statusPaths = {
+  offline: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',
+  unknown: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  overworld: 'M12 2 5 11h3l-5 6h18l-5-6h3ZM12 17v5',
+  nether: 'M11 2c1 6-7 7-7 13a8 8 0 0 0 16 0c0-3-1-5-3-7l-2 4c1-5-1-8-4-10ZM9 20l3-6 3 6',
+  end: 'M2 12Q12-2 22 12Q12 26 2 12ZM12 8l3 4-3 4-3-4Z',
+  other: 'M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10',
+  online: 'M3 20v-3m6 3v-8m6 8V8m6 12V4',
+  closed: 'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+};
+
+function statusIcon(state) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'status-icon');
+  svg.dataset.state = state;
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', statusPaths[state]);
+  svg.append(path);
+  return svg;
+}
+
 function presence(p) {
-  return element('span', fresh ? world[p.dimension] || 'Не в сети' : 'Статус неизвестен',
-    'presence ' + (fresh && p.dimension || 'offline'));
+  const state = !fresh ? 'unknown' : p.dimension || 'offline';
+  const label = element('span', fresh ? world[p.dimension] || 'Не в сети' : 'Статус неизвестен',
+    'presence ' + state);
+  label.prepend(statusIcon(state));
+  return label;
 }
 
 function roster() {
@@ -303,7 +329,7 @@ async function refresh(background = false) {
     $('online').textContent = fresh ? 'В сети ' + players.filter(p => p.dimension).length + ' из ' + players.length
       : 'Нет свежих данных об онлайне';
     if (!enabled) $('online').textContent = 'Раздел временно закрыт';
-    $('online').classList.toggle('active', fresh);
+    $('online').prepend(statusIcon(!enabled ? 'closed' : fresh ? 'online' : 'unknown'));
     $('live').disabled = !fresh;
     if (!fresh) filter(false);
     if (!changed && oldFresh === fresh && oldList === JSON.stringify(players)) {
@@ -316,7 +342,7 @@ async function refresh(background = false) {
     $('network').hidden = false;
     $('network').textContent = 'Список игроков временно недоступен. Повторим запрос автоматически.';
     $('online').textContent = 'Нет связи с сервером';
-    $('online').classList.remove('active');
+    $('online').prepend(statusIcon('offline'));
     $('live').disabled = true;
     // Do not keep sensitive profile or moderation data visible on an unverified connection.
     players = []; me = null; administrator = false; details = null; selected = null; version++;
