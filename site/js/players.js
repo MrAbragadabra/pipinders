@@ -1,4 +1,4 @@
-import { awardsView, community } from './social.js';
+import { awardsView, community } from './social.js?v=2';
 import { head } from './heads.js';
 
 const $ = id => document.getElementById(id);
@@ -34,7 +34,30 @@ const element = (tag, text, cls = '') => {
   return node;
 };
 
-async function request(path, method = 'GET', body) {
+function operation(path, method, body) {
+  if (method === 'DELETE') return administrator ? 'Переносим снимок в карантин…' : 'Удаляем снимок…';
+  if (path === '/v1/login') return 'Проверяем код…';
+  if (path === '/v1/logout') return 'Выходим из профиля…';
+  if (path === '/v1/me') return 'title' in body ? 'Сохраняем титул…' : 'Обновляем обложку…';
+  if (path.startsWith('/demo/code')) return 'Получаем код…';
+  if (path.endsWith('/restore')) return 'Возвращаем снимок…';
+  if (path.endsWith('/finish')) return 'Обрабатываем снимок…';
+  if (path.endsWith('/start')) return 'Готовим загрузку…';
+  if (path === '/v1/photos') return 'Загружаем снимок…';
+  if (method !== 'GET') return 'Сохраняем изменения…';
+  if (path.startsWith('/v1/admin/photos')) return 'Загружаем галерею…';
+  if (path === '/v1/admin') return 'Загружаем настройки…';
+  if (path === '/v1/seasons') return 'Загружаем сезоны…';
+  if (path.startsWith('/v1/ranking')) return 'Загружаем рейтинг…';
+  return path === '/v1/players' ? 'Загружаем игроков…' : 'Загружаем профиль…';
+}
+
+function request(path, method = 'GET', body) {
+  return PipindersUI.during(operation(path, method, body), () => send(path, method, body),
+    method === 'GET' ? 200 : 0);
+}
+
+async function send(path, method, body) {
   const file = body instanceof File;
   const response = await fetch(api + path, {
     method, credentials: 'include', cache: 'no-store',
@@ -254,10 +277,10 @@ function route(force = false) {
   if (!$('viewer').open && (!uploading || !details)) loadDetails();
 }
 
-async function refresh() {
+async function refresh(background = false) {
   const seq = ++listing;
   try {
-    const data = await request('/v1/players');
+    const data = await (background ? send('/v1/players', 'GET') : request('/v1/players'));
     if (seq !== listing) return;
     const changed = me !== data.me || administrator !== data.admin || enabled !== data.social;
     if (changed) { profileSeason = null; seasonCache = null; }
@@ -323,7 +346,7 @@ $('share').onclick = async () => {
     await navigator.clipboard.writeText(link);
     $('status').textContent = 'Ссылка скопирована';
     setTimeout(() => { if ($('status').textContent === 'Ссылка скопирована') $('status').textContent = ''; }, 2500);
-  } catch { window.prompt('Ссылка на профиль', link); }
+  } catch { await PipindersUI.ask('Ссылка на профиль', 'Скопируй выделенную ссылку вручную.', '', { link }); }
 };
 
 $('signin').onclick = () => {
@@ -348,6 +371,7 @@ $('login').onsubmit = async event => {
   finally { submit.disabled = false; }
 };
 $('signout').onclick = async () => {
+  $('signout').disabled = true;
   try {
     await request('/v1/logout', 'POST');
     pages.reset();
@@ -360,7 +384,8 @@ $('signout').onclick = async () => {
     $('manage').hidden = $('signout').hidden = true;
     $('signin').textContent = 'Войти в профиль';
     await refresh();
-  } catch (error) { alert(error.message); }
+  } catch (error) { await PipindersUI.ask('Не удалось выйти', error.message); }
+  finally { $('signout').disabled = false; }
 };
 
 $('add').onclick = () => $('files').click();
@@ -385,7 +410,8 @@ $('files').onchange = async () => {
         const form = new FormData();
         for (const [k,v] of Object.entries(ticket.fields)) form.append(k,v);
         form.append('file',file);
-        const uploaded = await fetch(target,{method:'POST',body:form,credentials:'omit',signal:AbortSignal.timeout(120000)});
+        const uploaded = await PipindersUI.during('Загружаем снимок ' + (count + 1) + ' из ' + files.length + '…',
+          () => fetch(target, {method:'POST',body:form,credentials:'omit',signal:AbortSignal.timeout(120000)}), 0);
         if (!uploaded.ok) throw Error('Ошибка передачи снимка в хранилище.');
         await request('/v1/upload/'+ticket.id+'/finish','POST',{});
       } else await request('/v1/photos', 'POST', file);
@@ -402,10 +428,12 @@ $('files').onchange = async () => {
 };
 
 function showPhoto(delta = 0) {
+  if ($('remove').disabled || $('pin').disabled) return;
   const list = details.photos;
   index = (index + delta + list.length) % list.length;
   $('image').src = api + '/v1/photos/' + list[index].id;
   $('counter').textContent = (index + 1) + ' / ' + list.length;
+  $('remove').textContent = administrator ? 'В карантин' : 'Удалить снимок';
   $('remove').hidden = me !== selected && !administrator;
   $('pin').hidden = !details.canEdit;
   $('pin').textContent = list[index].id === details.cover ? 'Снять обложку' : 'На обложку';
@@ -420,15 +448,23 @@ $('viewer').onkeydown = event => {
 };
 bindGallerySwipe($('stage'), showPhoto);
 $('remove').onclick = async () => {
-  if (!confirm('Удалить этот скриншот из галереи?')) return;
+  const photo = details.photos[index].id;
+  const quarantine = administrator;
+  const accepted = await PipindersUI.ask(
+    quarantine ? 'Скрыть снимок?' : 'Удалить снимок?',
+    quarantine ? 'Снимок исчезнет из галереи. Его можно вернуть из карантина в разделе управления.'
+      : 'Снимок исчезнет из галереи. Восстановить его не получится.',
+    quarantine ? 'В карантин' : 'Удалить', { danger: true });
+  if (!accepted || !$('viewer').open || details?.photos[index]?.id !== photo) return;
+  $('pin').disabled = true;
   $('remove').disabled = true;
   try {
-    await request('/v1/photos/' + details.photos[index].id, 'DELETE');
+    await request('/v1/photos/' + photo, 'DELETE');
     $('viewer').close();
-    $('uploadStatus').textContent = 'Снимок удалён.';
+    $('uploadStatus').textContent = quarantine ? 'Снимок в карантине.' : 'Снимок удалён.';
     loadDetails();
   } catch (error) { $('photoStatus').textContent = error.message; }
-  finally { $('remove').disabled = false; }
+  finally { $('pin').disabled = $('remove').disabled = false; }
 };
 async function customize(payload) {
   await request('/v1/me', 'POST', payload);
@@ -439,10 +475,12 @@ $('editTitle').onclick = () => pages.titleDialog(details.title, current().name, 
 $('clearCover').onclick = () => customize({cover:null}).catch(error => { $('status').textContent = error.message; });
 $('pin').onclick = async () => {
   const key = details.photos[index].id;
+  $('pin').disabled = $('remove').disabled = true;
   try { await customize({cover:details.cover === key ? null : key}); }
   catch (error) { $('photoStatus').textContent = error.message; }
+  finally { $('pin').disabled = $('remove').disabled = false; }
 };
 document.querySelectorAll('.close').forEach(button => button.onclick = () => button.closest('dialog').close());
 refresh();
-setInterval(() => { if (!document.hidden) refresh(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+setInterval(() => { if (!document.hidden) refresh(true); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });

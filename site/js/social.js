@@ -162,8 +162,10 @@ export function community({ request, api, refresh, selectProfileSeason }) {
       open.append(img);
       const quarantined = photo.state === 'quarantined';
       const remove = node('button', quarantined ? 'Восстановить' : 'В карантин');
-      remove.onclick = () => {
-        if (confirm((quarantined ? 'Восстановить снимок игрока ' : 'Скрыть снимок игрока ') + names.get(photo.owner) + '?')) {
+      remove.onclick = async () => {
+        if (await PipindersUI.ask(quarantined ? 'Вернуть снимок?' : 'Скрыть снимок?',
+          'Игрок ' + names.get(photo.owner) + (quarantined ? ' снова увидит снимок в галерее.' : ' больше не увидит снимок в галерее. Он останется в карантине.'),
+          quarantined ? 'Восстановить' : 'В карантин', { danger: !quarantined })) {
           action(() => quarantined ? post('/v1/admin/photos/' + photo.id + '/restore', {}) : request('/v1/photos/' + photo.id, 'DELETE'));
         }
       };
@@ -242,11 +244,12 @@ export function community({ request, api, refresh, selectProfileSeason }) {
   });
   $('resetCover').onclick = () => action(() => change({cover:null}));
   for (const id of ['hiddenProfile','blocked','locked','social','uploads']) {
-    $(id).onchange = () => {
+    $(id).onchange = async () => {
       const value = $(id).checked;
       if ((id === 'social' && !value || id === 'hiddenProfile' && value) &&
-          !confirm(id === 'social' ? 'Закрыть раздел для всех, кроме администраторов?' :
-            'Скрыть профиль ' + member().name + ' и завершить его сеансы?')) {
+          !await (id === 'social'
+            ? PipindersUI.ask('Закрыть раздел?', 'Профили останутся доступны только администраторам.', 'Закрыть раздел', { danger: true })
+            : PipindersUI.ask('Скрыть профиль?', 'Профиль ' + member().name + ' исчезнет из списка. Все сеансы игрока завершатся.', 'Скрыть', { danger: true }))) {
         $(id).checked = !value;
         return;
       }

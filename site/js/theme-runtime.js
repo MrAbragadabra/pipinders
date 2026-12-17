@@ -35,9 +35,9 @@
   document.querySelectorAll('[data-theme-picker]').forEach(picker => {
     picker.value = preference;
     picker.closest('.theme-picker').hidden = false;
-    picker.addEventListener('change', () => {
+    picker.addEventListener('change', async () => {
       const choice = picker.value;
-      if (hasDraft() && !window.confirm('Смена темы перезагрузит страницу. Несохранённая заявка может быть потеряна. Продолжить?')) {
+      if (hasDraft() && !await PipindersUI.ask('Сменить тему?', 'Страница перезагрузится. Несохранённые данные заявки могут пропасть.', 'Сменить тему', { danger: true })) {
         picker.value = preference;
         return;
       }
@@ -45,7 +45,7 @@
         localStorage.setItem(storageKey, choice);
       } catch {
         picker.value = preference;
-        window.alert('Браузер не разрешает сохранить настройку оформления.');
+        await PipindersUI.ask('Тема не сохранена', 'Браузер не разрешает сохранить настройку оформления.');
         return;
       }
       window.location.reload();
