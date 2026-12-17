@@ -83,8 +83,8 @@ def test_site(browser, base):
         expect(page.locator("#launch-passed")).not_to_be_visible()
         expect(page.locator(".world-canvas")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
-        expect(page.locator(".reel .frames a").first).to_be_visible()
-        href = page.locator(".reel .frames a").first.get_attribute("href")
+        expect(page.locator(".reel .frames a:nth-child(2)")).to_be_visible()
+        href = page.locator(".reel .frames a:nth-child(2)").get_attribute("href")
         assert href.startswith("/gallery.html#season-")
 
         page.clock.set_fixed_time(AFTER)
