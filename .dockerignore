@@ -9,3 +9,8 @@ players_api/test_*.py
 players_api/history_*.py
 players_api/cloud_*.py
 players_api/ydb_smoke.py
+!site/
+site/*
+!site/resources/
+site/resources/*
+!site/resources/BACAP.zip

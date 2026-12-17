@@ -10,10 +10,8 @@ from html.parser import HTMLParser
 import re
 
 if __package__:
-    from .build_gallery import run as build_gallery
     from .verify_site import verify
 else:
-    from build_gallery import run as build_gallery
     from verify_site import verify
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -124,6 +122,10 @@ def verify_links(root):
 
 
 def build(source, destination):
+    if __package__:
+        from .build_gallery import run as build_gallery
+    else:
+        from build_gallery import run as build_gallery
     copy_public(source, destination)
     build_gallery(destination)
     verify(destination)

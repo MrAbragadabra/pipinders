@@ -1,0 +1,8 @@
+[Unit]
+Description=PIPINDERS Profiles maintenance timer
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+[Install]
+WantedBy=timers.target

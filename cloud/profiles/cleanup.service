@@ -1,0 +1,11 @@
+[Unit]
+Description=PIPINDERS Profiles hourly maintenance
+After=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+LoadCredential=auth:/etc/pipinders/cleanup.header
+ExecStart=/usr/bin/curl -fsS --retry 3 --retry-all-errors --max-time 65 -H @%d/auth -H "Content-Type: application/json" -d {} https://api.pipinders.ru/internal/cleanup

@@ -4,6 +4,7 @@ WORKDIR /app
 COPY players_api/requirements*.txt players_api/
 RUN pip install --no-cache-dir -r players_api/requirements-cloud.txt && groupadd -g 10001 profiles && useradd -u 10001 -g profiles -M profiles
 COPY players_api/ players_api/
+COPY site/resources/BACAP.zip site/resources/BACAP.zip
 USER 10001:10001
 EXPOSE 8080
 CMD ["sh","-c","exec python -m uvicorn players_api.service:production --factory --host 0.0.0.0 --port ${PORT:-8080} --workers 1 --limit-concurrency 8 --no-access-log --no-proxy-headers"]

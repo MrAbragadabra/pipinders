@@ -1,6 +1,6 @@
 # Игроки PIPINDERS
 
-[Интеграция и откат в DEPLOY.md](https://github.com/MrAbragadabra/pipinders-server/blob/feature/social-production-hardening/DEPLOY.md#107-pipinders-profiles). Разработка в ветке `feature/social-production-hardening`. [Игровая часть и сборка для Paper 26.3](https://github.com/MrAbragadabra/pipinders-server/tree/feature/social-production-hardening/integrations/profiles). На рабочем сайте ничего подключать для проверки не нужно.
+[Регламент облачного запуска и отката](../docs/PROFILES.md)
 
 ## Локальный просмотр на Windows
 

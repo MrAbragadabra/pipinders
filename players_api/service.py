@@ -49,7 +49,7 @@ class Award(BaseModel):
 
 def translations():
     # The included BACAP resource pack uses one JSON pair per line with # comments.
-    pack = Path(__file__).resolve().parents[1] / "resources/BACAP.zip"
+    pack = Path(__file__).resolve().parents[1] / "site/resources/BACAP.zip"
     if not pack.exists():
         return {}
     with ZipFile(pack) as archive:
@@ -251,7 +251,7 @@ class Directory:
                 self.storage.delete_staging(key)
         except Exception:
             logging.warning("Storage cleanup deferred")
-            return
+            return False
         with self.db(True) as db:
             db.execute("DELETE FROM photos WHERE id=?", (key,))
 
@@ -263,8 +263,7 @@ class Directory:
             db.execute("DELETE FROM attempts WHERE start<=?", (now-60,))
             keys = db.execute("""SELECT id FROM photos WHERE state='deleting'
                                  OR (state IN ('pending','processing') AND created<?)""", (time.time() - 3600,)).fetchall()
-        for row in keys:
-            self.remove_objects(row[0])
+        return sum(self.remove_objects(row[0]) is False for row in keys)
 
 
 def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=False):
@@ -381,7 +380,8 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
         @app.post('/internal/cleanup')
         @app.post('/v1/bridge/cleanup')
         def cleanup():
-            store.cleanup()
+            if store.cleanup():
+                raise HTTPException(503, "Очистка отложена.")
             return {'ok':True}
 
     @app.post("/v1/bridge/snapshot")
