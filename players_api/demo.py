@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .service import Directory, Local, Player, create
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "site"
 ORIGIN = "http://127.0.0.1:8787"
 
 

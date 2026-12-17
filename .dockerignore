@@ -1,5 +1,6 @@
 **
 !Dockerfile.profiles
+!site/resources/BACAP.zip
 !players_api/
 !players_api/**
 players_api/**/__pycache__/

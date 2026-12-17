@@ -40,13 +40,13 @@ async function request(path, method = 'GET', body) {
     method, credentials: 'include', cache: 'no-store',
     headers: body && !file ? { 'Content-Type': 'application/json' } : {},
     body: file ? body : JSON.stringify(body),
-    signal: AbortSignal.timeout(file ? 180000 : path.endsWith('/finish') ? 55000 : 10000),
+    signal: AbortSignal.timeout(file ? 180000 : path.endsWith('/finish') ? 55000 : 30000),
   }).catch(() => { throw Error('Нет связи с сервером. Попробуй позже.'); });
   const result = await response.json().catch(() => null);
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     if (response.status === 401 && path !== '/v1/login') refresh();
     if (response.status === 422 && Array.isArray(result?.detail)) throw Error('Проверь введённые данные.');
-    if (response.status === 413) throw Error(result?.detail || 'Один снимок должен быть не больше 100 МБ.');
+    if (response.status === 413) throw Error(result?.detail || 'Слишком большой файл или запрос.');
     throw Error(typeof result?.detail === 'string' ? result.detail : 'Не удалось выполнить запрос.');
   }
   return result;

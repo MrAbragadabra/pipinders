@@ -50,7 +50,7 @@ class Award(BaseModel):
 
 def translations():
     # The included BACAP resource pack uses one JSON pair per line with # comments.
-    pack = Path(__file__).resolve().parents[1] / "resources/BACAP.zip"
+    pack = Path(__file__).resolve().parents[1] / "site/resources/BACAP.zip"
     if not pack.exists():
         return {}
     with ZipFile(pack) as archive:

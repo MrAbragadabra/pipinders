@@ -95,7 +95,7 @@
     const result = el('p','','history-muted'); result.setAttribute('aria-live','polite');
     const awards = el('div','','history-awards');
     const more = el('button','Показать ещё','history-button'); more.type='button';
-    const archiveNotice = el('p','Исторические ники — не подтверждённые аккаунты третьего сезона. Редкость рассчитывается только по участникам этого сезона.','history-muted');
+    const archiveNotice = el('p','Ники из прошлых сезонов не привязаны к подтверждённым аккаунтам третьего сезона. Редкость рассчитывается только по участникам этого сезона.','history-muted');
     const rankingPanel = el('section','','history-panel');
     rankingPanel.append(el('h3','РЕЙТИНГ ИГРОКОВ'),field('Показатель',metric),rank);
     const playerPanel = el('section','','history-panel');

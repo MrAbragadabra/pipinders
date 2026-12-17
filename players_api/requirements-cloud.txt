@@ -1,2 +1,3 @@
 -r requirements.txt
-ydb==3.39.0
+ydb[yc]==3.39.0
+requests==2.34.2
