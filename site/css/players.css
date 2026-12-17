@@ -16,11 +16,12 @@ main { min-height: 85vh; padding-bottom: 84px; background: linear-gradient(#1a1d
 .mast .container { min-height: clamp(162px,14vw,218px); justify-content: space-between; }
 h1 { font-size: clamp(38px,4.7vw,72px); text-shadow: 0 5px #11111b; }
 #online { font: 16px var(--pixel); margin-top: 12px; text-shadow: 1px 2px #0f1226; }
-#online::before,.presence::before {
-  content: ""; display: inline-block; width: .62em; aspect-ratio: 1; background: currentColor;
-  margin-right: .62em; vertical-align: .09em;
+.status-icon {
+  width: 1.12em; height: 1.12em; flex: none; vertical-align: -.18em;
+  margin-right: .5em; fill: none; stroke: currentColor;
+  stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
 }
-#online.active::before { color: #80ff8f; box-shadow: 0 0 12px #80ff8f77; }
+#online .status-icon[data-state="online"] { color: #80ff8f; stroke-width: 3; }
 .action {
   background: var(--gold); color: #291a0d; padding: 14px 21px; font: 16px var(--pixel);
   box-shadow: inset 0 4px #ffe997, 0 5px #a84c17, 0 8px #11121b66;
@@ -59,7 +60,6 @@ input::placeholder { color: #a4a8c1; }
 .nether { color: #ff9988; }
 .end { color: #d3a6ff; }
 .other { color: #8adcff; }
-.offline::before { background: transparent; border: 1px solid; box-sizing: border-box; }
 #profile { min-width: 0; outline: none; }
 .identity {
   display: flex; align-items: center; gap: clamp(20px,3vw,44px); padding: 26px 30px; position: relative;
