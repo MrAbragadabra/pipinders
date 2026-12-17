@@ -1,7 +1,16 @@
 name: Profiles cloud build and deployment
 on:
   push:
-    branches: [main, feature/serverless-profiles]
+    branches: [main]
+    paths:
+      - players_api/**
+      - cloud/profiles/**
+      - site/resources/BACAP.zip
+      - Dockerfile.profiles
+      - .dockerignore
+      - .github/workflows/profiles-cloud.yml
+  pull_request:
+    branches: [main]
     paths:
       - players_api/**
       - cloud/profiles/**

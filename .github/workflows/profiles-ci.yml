@@ -1,7 +1,7 @@
 name: Profiles API CI
 on:
   push:
-    branches: ['feature/serverless-profiles', 'feature/social-production-hardening', 'feature/player-profiles', 'main']
+    branches: ['feature/social-production-hardening', 'feature/player-profiles', 'main']
     paths: ['players_api/**', 'site/js/players.js', 'site/js/social.js', 'site/js/heads.js', 'site/css/*.css', 'site/players.html', 'site/assets/images/heads/**', '.github/workflows/profiles-ci.yml']
   pull_request:
     branches: [main, feature/player-profiles]
@@ -33,7 +33,7 @@ jobs:
       - run: python -m players_api.browser_test
 
       - name: Check production API and credentialed CORS without signing in
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/serverless-profiles')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'feature/serverless-profiles' && github.event.pull_request.head.repo.full_name == github.repository)
         run: |
           python - <<'PY'
           import json, urllib.request
