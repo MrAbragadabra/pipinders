@@ -125,7 +125,9 @@ def run():
             page.locator("#decision [data-cancel]").click()
             expect(page.locator("#social")).to_be_checked()
             page.locator("#social").uncheck()
-            page.locator("#decision [data-accept]").click()
+            with page.expect_response(lambda r: r.url.endswith("/v1/admin/settings") and r.request.method == "POST") as saved:
+                page.locator("#decision [data-accept]").click()
+            assert saved.value.ok
             expect(page.locator("#panel")).not_to_have_attribute("inert","")
             guest=browser.new_context()
             assert guest.request.get(BASE+"/v1/players").json()["players"]==[]

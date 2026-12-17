@@ -20,14 +20,24 @@ window.PipindersUI = (() => {
   const cancel = panel.querySelector('[data-cancel]');
   const accept = panel.querySelector('[data-accept]');
   const field = panel.querySelector('input');
-  cancel.onclick = () => panel.close('cancel');
-  accept.onclick = () => panel.close('accept');
+  let resolveDecision;
+  function finish(accepted) {
+    if (!resolveDecision) return;
+    const resolve = resolveDecision;
+    resolveDecision = null;
+    field.value = '';
+    panel.close();
+    resolve(accepted);
+  }
+  cancel.onclick = () => finish(false);
+  accept.onclick = () => finish(true);
+  panel.oncancel = event => { event.preventDefault(); finish(false); };
   field.onclick = () => field.select();
   panel.addEventListener('click', event => {
     if (event.target !== panel) return;
     const rect = panel.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right ||
-        event.clientY < rect.top || event.clientY > rect.bottom) panel.close('cancel');
+        event.clientY < rect.top || event.clientY > rect.bottom) finish(false);
   });
 
   function ask(title, body, label = '', { danger = false, link = '' } = {}) {
@@ -40,14 +50,10 @@ window.PipindersUI = (() => {
     field.value = link;
     cancel.hidden = !label;
     accept.textContent = label || 'Понятно';
-    panel.returnValue = '';
     panel.showModal();
     if (link) { field.focus(); field.select(); }
     else (label ? cancel : accept).focus();
-    return new Promise(resolve => panel.addEventListener('close', () => {
-      field.value = '';
-      resolve(panel.returnValue === 'accept');
-    }, { once: true }));
+    return new Promise(resolve => { resolveDecision = resolve; });
   }
 
   const pending = new Map();
@@ -74,5 +80,28 @@ window.PipindersUI = (() => {
       if (pending.delete(id)) render();
     }
   }
-  return { ask, during };
+  // The image element is reused when the player flips through a gallery.
+  function showImage(image, url) {
+    const stage = image.parentElement;
+    let message = stage.querySelector('.image-feedback');
+    if (!message) {
+      message = document.createElement('span');
+      message.className = 'image-feedback';
+      message.setAttribute('role', 'status');
+      stage.append(message);
+    }
+    message.textContent = '';
+    image.style.visibility = 'hidden';
+    image.onload = () => {
+      image.style.visibility = '';
+      message.textContent = '';
+    };
+    image.onerror = () => {
+      if (image.hasAttribute('src')) message.textContent = 'Не удалось загрузить снимок';
+    };
+    image.src = url;
+    if (image.complete && image.naturalWidth) image.onload();
+    else message.textContent = 'Загружаем снимок…';
+  }
+  return { ask, during, showImage };
 })();

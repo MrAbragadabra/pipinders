@@ -164,6 +164,7 @@ function renderDetails(previous) {
       image.src = api + '/v1/photos/' + id + '?thumb=true';
       button.append(image);
       button.onclick = () => {
+        if ($('remove').disabled || $('pin').disabled) return;
         index = i;
         showPhoto();
         $('viewer').showModal();
@@ -431,7 +432,7 @@ function showPhoto(delta = 0) {
   if ($('remove').disabled || $('pin').disabled) return;
   const list = details.photos;
   index = (index + delta + list.length) % list.length;
-  $('image').src = api + '/v1/photos/' + list[index].id;
+  PipindersUI.showImage($('image'), api + '/v1/photos/' + list[index].id);
   $('counter').textContent = (index + 1) + ' / ' + list.length;
   $('remove').textContent = administrator ? 'В карантин' : 'Удалить снимок';
   $('remove').hidden = me !== selected && !administrator;

@@ -123,6 +123,11 @@ def test_site(browser, base):
         page.locator("#apply-submit").click()
         assert not posts, "Invalid form must not submit"
         page.locator("#nickname").fill("TestPlayer")
+        picker.select_option("overworld")
+        expect(page.locator("#decision")).to_be_visible()
+        page.locator("#decision [data-cancel]").click()
+        expect(picker).to_have_value("winter")
+        expect(page.locator("#nickname")).to_have_value("TestPlayer")
         page.locator("#contact").fill("mock@example.invalid")
         page.locator("#about-player").fill("Local regression test only")
         page.locator("#rules-ok").check()

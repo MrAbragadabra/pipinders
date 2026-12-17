@@ -143,5 +143,10 @@ h3 { font: 400 21px/1.3 var(--pixel); }
   #activity::before { animation: activity-spin .85s steps(8) infinite; }
   #decision[open] { animation: decision-enter .16s ease-out; }
 }
+.image-feedback:not(:empty) {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(60%, 340px); color: var(--paper); text-align: center;
+  font: 14px/1.5 var(--pixel); pointer-events: none;
+}
 @keyframes activity-spin { to { transform: rotate(360deg); } }
 @keyframes decision-enter { from { opacity: 0; transform: translateY(8px) scale(.98); } }
