@@ -1,0 +1,40 @@
+name: Сообщение об ошибке
+description: Сообщить о проблеме на сайте PIPINDERS
+title: "[Баг]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Не публикуйте секреты и уязвимости. Для них используйте SECURITY.md."
+  - type: input
+    id: page
+    attributes:
+      label: Страница сайта
+      placeholder: https://pipinders.ru/
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Фактический результат
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемый результат
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Устройство, ОС и браузер
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Скриншоты и дополнительные сведения
