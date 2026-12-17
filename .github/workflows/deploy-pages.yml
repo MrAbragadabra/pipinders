@@ -57,7 +57,7 @@ jobs:
         run: python -m unittest discover -s tests/unit -p "test_*.py"
 
       - name: Test flight
-        run: node --experimental-default-type=module --test tests/unit/flight.test.mjs
+        run: node --test tests/unit/flight.test.mjs
 
       - name: Build and verify website
         run: python tools/build_site.py

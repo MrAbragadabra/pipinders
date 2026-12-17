@@ -2,14 +2,14 @@
 
 ## Локальная проверка
 
-Требования: Python 3.12, Node.js 20.10 или новее (поддерживаемая версия), Git.
+Требования: Python 3.12, Node.js поддерживаемой LTS-версии, Git.
 
 Из корня репозитория:
 
 ```sh
 python -m pip install -r tools/requirements.txt
 python -m unittest discover -s tests/unit -p "test_*.py"
-node --experimental-default-type=module --test tests/unit/flight.test.mjs
+node --test tests/unit/flight.test.mjs
 python tools/build_site.py --check-reproducible
 python -m http.server 8000 --directory _site
 ```
