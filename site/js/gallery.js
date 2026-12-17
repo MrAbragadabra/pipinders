@@ -22,7 +22,7 @@
   function updateLightbox() {
     const item = pictures[activeSeason][activeIndex];
     if (!item) return;
-    photo.src = item.src;
+    PipindersUI.showImage(photo, item.src);
     photo.alt = `Сезон ${activeSeason === 'season-1' ? 1 : 2}, скриншот ${activeIndex + 1}`;
     original.href = item.src;
     counter.textContent = `${activeIndex + 1} / ${pictures[activeSeason].length}`;

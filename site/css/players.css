@@ -260,3 +260,19 @@ summary { cursor:pointer; }
 
 /* Locked public advancements remain readable but visually distinct. */
 .award.unearned { opacity: .68; border-style: dashed; }
+
+#auth, #titleDialog {
+  width: min(94vw, 490px);
+  max-height: 90dvh;
+  background: #1c1e2c;
+  border-top: 4px solid var(--gold);
+  padding: clamp(20px, 5vw, 32px);
+  box-shadow: 0 6px #0b0c14, 0 20px 70px #0008;
+}
+#auth::backdrop, #titleDialog::backdrop { backdrop-filter: blur(5px); background: #070813b8; }
+#auth h3, #titleDialog h3 { margin-right: 28px; color: var(--gold); }
+#auth p, #titleDialog p { line-height: 1.55; }
+#viewer button:disabled, #signout:disabled { opacity: .6; cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+  #auth[open], #titleDialog[open] { animation: decision-enter .16s ease-out; }
+}

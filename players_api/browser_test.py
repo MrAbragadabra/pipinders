@@ -35,7 +35,7 @@ def run():
             page=ctx.new_page()
             errors=[]
             page.on("pageerror",lambda e: errors.append(str(e)))
-            page.on("dialog",lambda dialog:dialog.accept())
+            page.on("dialog",lambda dialog:(errors.append("Browser dialog: " + dialog.type), dialog.dismiss()))
             page.goto(BASE+"/players.html")
             expect(page.locator("#roster .row")).to_have_count(6)
             page.locator("#search").fill("MIKKUT")
@@ -78,6 +78,27 @@ def run():
             expect(page.locator("#cover")).to_be_visible()
             page.locator("#photos button").first.click()
             page.locator("#remove").click()
+            expect(page.locator("#decision")).to_be_visible()
+            expect(page.locator("#decision [data-cancel]")).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(page.locator("#decision")).not_to_be_visible()
+            expect(page.locator("#viewer")).to_be_visible()
+            expect(page.locator("#remove")).to_be_focused()
+            page.evaluate("""() => {
+                const original = window.fetch;
+                window.fetch = async (url, opts) => {
+                    if (opts?.method === 'DELETE') {
+                        window.fetch = original;
+                        await new Promise(resolve => { window.releaseDelete = resolve; });
+                    }
+                    return original(url, opts);
+                };
+            }""")
+            page.locator("#remove").click()
+            page.locator("#decision [data-accept]").click()
+            expect(page.locator("#viewer #activity")).to_contain_text("Удаляем снимок")
+            expect(page.locator("#remove")).to_be_disabled()
+            page.evaluate("window.releaseDelete()")
             expect(page.locator("#viewer")).not_to_be_visible()
             expect(page.locator("#uploadStatus")).to_contain_text("удалён")
             assert page.request.get(BASE+"/v1/admin").status==403
@@ -101,6 +122,12 @@ def run():
             page.locator("#uploads").check()
             expect(page.locator("#panel")).not_to_have_attribute("inert","")
             page.locator("#social").uncheck()
+            page.locator("#decision [data-cancel]").click()
+            expect(page.locator("#social")).to_be_checked()
+            page.locator("#social").uncheck()
+            with page.expect_response(lambda r: r.url.endswith("/v1/admin/settings") and r.request.method == "POST") as saved:
+                page.locator("#decision [data-accept]").click()
+            assert saved.value.ok
             expect(page.locator("#panel")).not_to_have_attribute("inert","")
             guest=browser.new_context()
             assert guest.request.get(BASE+"/v1/players").json()["players"]==[]
@@ -111,6 +138,7 @@ def run():
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), f"overflow admin {width}"
             page.locator("#signout").click()
             expect(page.locator("#panelLink")).not_to_be_visible()
+            expect(page.locator("#activity")).to_have_count(0)
             assert not errors,errors
             print(f"PASS Chromium {width}x{height}: guest, roster, profile, awards, 6 ratings, login, owner title/upload/cover/delete, admin quota and switches, logout, layout",flush=True)
             ctx.close()

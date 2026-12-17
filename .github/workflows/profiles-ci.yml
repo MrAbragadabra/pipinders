@@ -2,10 +2,10 @@ name: Profiles API CI
 on:
   push:
     branches: ['feature/social-production-hardening', 'feature/player-profiles', 'main']
-    paths: ['players_api/**', 'site/js/players.js', 'site/js/social.js', 'site/js/heads.js', 'site/css/*.css', 'site/players.html', 'site/assets/images/heads/**', '.github/workflows/profiles-ci.yml']
+    paths: ['players_api/**', 'site/js/players.js', 'site/js/social.js', 'site/js/heads.js', 'site/js/feedback.js', 'site/js/theme-runtime.js', 'site/css/*.css', 'site/players.html', 'site/assets/images/heads/**', '.github/workflows/profiles-ci.yml']
   pull_request:
     branches: [main, feature/player-profiles]
-    paths: ['players_api/**', 'site/js/players.js', 'site/js/social.js', 'site/js/heads.js', 'site/css/*.css', 'site/players.html', 'site/assets/images/heads/**', '.github/workflows/profiles-ci.yml']
+    paths: ['players_api/**', 'site/js/players.js', 'site/js/social.js', 'site/js/heads.js', 'site/js/feedback.js', 'site/js/theme-runtime.js', 'site/css/*.css', 'site/players.html', 'site/assets/images/heads/**', '.github/workflows/profiles-ci.yml']
   workflow_dispatch:
 permissions:
   contents: read
