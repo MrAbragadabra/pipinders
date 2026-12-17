@@ -20,10 +20,12 @@ class PublicArtifactTests(unittest.TestCase):
             (self.source / name).mkdir()
 
     def test_allowed_and_rejected_paths(self):
-        for name in ("js/scene/sky.js", "assets/history/season-1.json",
+        for name in ("players.html", "js/players.js", "js/heads.js", "js/social.js", "css/players.css",
+                     "js/scene/sky.js", "assets/history/season-1.json",
                      "resources/BACAP.zip", "gallery/season-1/001.png"):
             self.assertTrue(permitted(Path(name)), name)
-        for name in ("README.md", "js/.env", "assets/history/usercache.json",
+        for name in ("players_api/service.py", "cloud/profiles/gateway.yaml", ".profiles-bridge-token",
+                     "README.md", "js/.env", "assets/history/usercache.json",
                      "resources/private.zip", "assets/private/key.pem", "js/test.py"):
             self.assertFalse(permitted(Path(name)), name)
 

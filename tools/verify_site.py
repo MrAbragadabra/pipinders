@@ -46,7 +46,7 @@ def verify_history(root):
 
 def verify(root):
     root = root.resolve()
-    for name in ("index.html", "404.html", "gallery.html", "privacy.html", "consent.html", "gallery/manifest.json", "CNAME"):
+    for name in ("index.html", "404.html", "gallery.html", "players.html", "privacy.html", "consent.html", "gallery/manifest.json", "CNAME"):
         if not (root / name).is_file():
             raise SystemExit(f"Missing file: {name}")
     manifest = json.loads((root / "gallery/manifest.json").read_text(encoding="utf-8"))

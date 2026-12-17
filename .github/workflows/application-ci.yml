@@ -1,0 +1,41 @@
+name: Application function CI
+on:
+  push:
+    branches: [main, feature/serverless-profiles, feature/application-mail]
+    paths: ['cloud/applications/**', '.github/workflows/application-ci.yml']
+  pull_request:
+    paths: ['cloud/applications/**', '.github/workflows/application-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s cloud/applications -p 'test_*.py' -v
+      - name: Package handler and render fictional preview
+        run: |
+          mkdir -p dist/applications
+          python -m zipfile -c dist/applications/pipinders-apply.zip cloud/applications/index.py
+          PYTHONPATH=cloud/applications python - <<'PY'
+          from index import build_message
+          from pathlib import Path
+          message = build_message({"nickname":"ExamplePlayer","contact":"@example_player","about":"Люблю строить большие города и исследовать мир.\nХочу играть с друзьями и развивать поселение."},"DEMO12345678")
+          target = Path("dist/applications")
+          (target/"mail-preview.html").write_text(message.get_body(("html",)).get_content(),encoding="utf-8")
+          (target/"mail-preview.eml").write_bytes(message.as_bytes())
+          import zipfile
+          with zipfile.ZipFile(target/"pipinders-apply.zip") as archive:
+              assert archive.namelist()==["index.py"]
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pipinders-apply-function
+          path: dist/applications/

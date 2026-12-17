@@ -1,0 +1,52 @@
+name: Profiles API CI
+on:
+  push:
+    branches: ['feature/social-production-hardening', 'feature/player-profiles', 'main']
+    paths: ['players_api/**', 'site/js/players.js', 'site/js/social.js', 'site/js/heads.js', 'site/css/*.css', 'site/players.html', 'site/assets/images/heads/**', '.github/workflows/profiles-ci.yml']
+  pull_request:
+    branches: [main, feature/player-profiles]
+    paths: ['players_api/**', 'site/js/players.js', 'site/js/social.js', 'site/js/heads.js', 'site/css/*.css', 'site/players.html', 'site/assets/images/heads/**', '.github/workflows/profiles-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: players_api/requirements.txt
+      - run: python -m pip install -r players_api/requirements.txt
+      - run: python -m unittest -v players_api.test_service players_api.test_serverless
+      - run: |
+          node --input-type=module --check < site/js/heads.js
+          node --input-type=module --check < site/js/social.js
+          node --input-type=module --check < site/js/players.js
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m players_api.browser_test
+
+      - name: Check production API and credentialed CORS without signing in
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'feature/serverless-profiles' && github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          origin = 'https://pipinders.ru'
+          for path in ('healthz', 'v1/players'):
+              req = urllib.request.Request('https://api.pipinders.ru/' + path, headers={'Origin': origin})
+              with urllib.request.urlopen(req, timeout=60) as response:
+                  assert response.headers.get('Access-Control-Allow-Origin') == origin
+                  assert response.headers.get('Access-Control-Allow-Credentials') == 'true'
+                  data = json.load(response)
+                  if path == 'healthz':
+                      assert data['ok'] and data['backend'] == 'ydb'
+                  else:
+                      assert not data['demo'] and data['season'] == 3 and data['me'] is None
+                  print(path, 'OK')
+          PY

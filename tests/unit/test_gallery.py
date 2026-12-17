@@ -16,7 +16,7 @@ class GalleryTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.addCleanup(self.temp.cleanup)
-        for name in ('index.html', '404.html', 'gallery.html', 'privacy.html', 'consent.html', 'CNAME'):
+        for name in ('index.html', '404.html', 'gallery.html', 'players.html', 'privacy.html', 'consent.html', 'CNAME'):
             (self.root / name).touch()
         for season in ('season-1', 'season-2'):
             (self.root / 'gallery' / season).mkdir(parents=True)
@@ -88,7 +88,12 @@ class GalleryTests(unittest.TestCase):
 
     def test_symlink_not_collected(self):
         image = self.photo('1.png')
-        (image.parent / '2.png').symlink_to(image)
+        try:
+            (image.parent / '2.png').symlink_to(image)
+        except OSError as exc:
+            if getattr(exc, 'winerror', None) != 1314:
+                raise
+            self.skipTest("Windows requires permission to create symlinks")
         run(self.root)
         verify(self.root)
         self.assertEqual(len(self.manifest()['seasons']['season-1']), 1)

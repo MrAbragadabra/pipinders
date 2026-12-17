@@ -18,7 +18,7 @@ else:
 
 ROOT = Path(__file__).resolve().parent.parent
 TOP_FILES = {
-    "index.html", "404.html", "gallery.html", "privacy.html", "consent.html",
+    "index.html", "404.html", "gallery.html", "players.html", "privacy.html", "consent.html",
     "CNAME", ".nojekyll", "robots.txt", "sitemap.xml", "site.webmanifest",
 }
 TOP_DIRS = {"assets", "css", "js", "gallery", "resources"}
