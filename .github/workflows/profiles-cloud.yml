@@ -35,6 +35,11 @@ jobs:
       - run: |
           docker run -d --rm --name profiles-ydb -h localhost -p 127.0.0.1:2136:2136 -e YDB_GRPC_ENABLE_TLS=0 -e YDB_PDISK_SIZE=4GB ydbplatform/local-ydb@sha256:9e46fd45875551a75bcf34d0bb9ca0baa1d8763a4ccf2070af45f4467c4b7402
           YDB_ENDPOINT=grpc://localhost:2136 YDB_DATABASE=/local python -m players_api.ydb_smoke
+          export YDB_ENDPOINT=grpc://localhost:2136 YDB_DATABASE=/local
+          python -m cloud.profiles.recovery_test capture
+          docker rm -f profiles-ydb
+          docker run -d --rm --name profiles-ydb -h localhost -p 127.0.0.1:2136:2136 -e YDB_GRPC_ENABLE_TLS=0 -e YDB_PDISK_SIZE=4GB ydbplatform/local-ydb@sha256:9e46fd45875551a75bcf34d0bb9ca0baa1d8763a4ccf2070af45f4467c4b7402
+          python -m cloud.profiles.recovery_test restore
       - if: failure()
         run: docker logs --tail 100 profiles-ydb || true
       - if: always()
