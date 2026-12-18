@@ -10,16 +10,14 @@ const node = (tag, text, cls = '') => {
   return el;
 };
 
-export function awardsView(data, vanilla) {
-  const tabs = new Map(data.categories.map(t => [t.root, { ...t, count: 0 }]));
+export function awardsView(data, localization) {
+  const tabs = new Map(data.categories.map(t => [t.root, { ...t, title: localization.category(t.root, t.title), count: 0 }]));
   const list = [...data.achievements.map(a => ({...a, locked:false})), ...(data.catalog || []).map(a => ({...a, locked:true}))].map(a => {
-    const path = a.id.replace(/^minecraft:/, '');
     const key = a.root || 'unclassified';
     if (!tabs.has(key)) tabs.set(key, { title: 'Без категории', count: 0 });
     const tab = tabs.get(key);
     if (!a.locked) tab.count++;
-    const name = a.title && !a.title.startsWith('advancements.') ? a.title :
-      vanilla[path] || path.split('/').pop().replaceAll('_', ' ');
+    const name = localization.title(a.id, a.title);
     return { ...a, key, name, tab: tab.title };
   });
   const select = $('category');
@@ -33,7 +31,7 @@ export function awardsView(data, vanilla) {
   const render = () => {
     const query = $('findAward').value.trim().toLowerCase();
     const rare = $('rare').getAttribute('aria-pressed') === 'true';
-    const results = list.filter(a => ($('showLocked').checked || !a.locked) && (!select.value || select.value === a.key) && a.name.toLowerCase().includes(query));
+    const results = list.filter(a => ($('showLocked').checked || !a.locked) && (!select.value || select.value === a.key) && localization.matches(a.id, a.title, query, a.tab));
     results.sort((a,b) => (rare ? a.holders - b.holders : a.tab.localeCompare(b.tab, 'ru')) ||
       a.name.localeCompare(b.name, 'ru'));
     $('rarityInfo').textContent = 'Показано ' + results.length +
@@ -266,3 +264,4 @@ export function community({ request, api, refresh, selectProfileSeason }) {
   }
   return { admin, rating, titleDialog, reset };
 }
+

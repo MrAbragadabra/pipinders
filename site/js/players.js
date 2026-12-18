@@ -1,4 +1,5 @@
-import { awardsView, community } from './social.js?v=2';
+import { awardsView, community } from './social.js?v=3';
+import { localizationReady } from './achievement-localization.js?v=1';
 import { head } from './heads.js';
 
 const $ = id => document.getElementById(id);
@@ -9,16 +10,6 @@ let enabled = true, administrator = false, directUploads = false;
 let lastDetails = 0, lastRating = 0, seasonCache = null, seasonCacheAt = 0;
 const mobile = matchMedia('(max-width: 800px)');
 const world = { overworld: 'Верхний мир', nether: 'Незер', end: 'Энд', other: 'Другой мир' };
-const titles = {
-  'story/root': 'Minecraft', 'story/mine_stone': 'Каменный век',
-  'story/upgrade_tools': 'Обновка!', 'story/smelt_iron': 'Куй железо…',
-  'story/iron_tools': 'И кирка без дела ржавеет', 'story/mine_diamond': 'Алмазы!',
-  'story/obtain_armor': 'Дресс-код', 'story/lava_bucket': 'Горячая штучка',
-  'story/enter_the_nether': 'Огненные недра', 'story/enter_the_end': 'Конец?',
-  'adventure/root': 'Приключения', 'nether/root': 'Незер', 'end/root': 'Энд',
-  'end/kill_dragon': 'Освободите Энд', 'husbandry/root': 'Сельское хозяйство',
-  'adventure/kill_a_mob': 'Охотник на монстров', 'adventure/sleep_in_bed': 'Спи, моя радость, усни',
-};
 let players = [], me, fresh, selected, details, onlineOnly = false, index = 0;
 let version = 0, listing = 0, uploading = false;
 let profileSeason = null;
@@ -144,7 +135,7 @@ function selectTab(awards) {
 $('awardsTab').onclick = () => selectTab(true);
 $('galleryTab').onclick = () => selectTab(false);
 
-function renderDetails(previous) {
+function renderDetails(previous, localization) {
   const { stats: s, photos, achievements, used, limit } = details;
   $('seasonStatus').textContent = details.participated ? '' : 'Нет прогресса в этом сезоне';
   const min = Math.floor(s.ticks / 1200);
@@ -199,7 +190,7 @@ function renderDetails(previous) {
     }));
     if (!photos.length) $('photos').append(element('p', 'Скриншотов пока нет.'));
   }
-  awardsView(details, titles);
+  awardsView(details, localization);
   $('content').hidden = false;
 }
 
@@ -216,6 +207,7 @@ async function loadDetails() {
     $('profileSeason').replaceChildren(...seasonData.seasons.map(s => new Option('Сезон ' + s.id + (s.id === seasonData.active ? ' · текущий' : ''), s.id)));
     $('profileSeason').value = chosen;
     const data = await request('/v1/players/' + uid + '?season=' + encodeURIComponent(chosen));
+    const localization = await localizationReady;
     if (seq !== version || uid !== selected) return;
     if ($('viewer').open) return;
     if (JSON.stringify(data) === JSON.stringify(details)) {
@@ -225,7 +217,7 @@ async function loadDetails() {
     const previous = details;
     details = data;
     $('status').textContent = '';
-    renderDetails(previous);
+    renderDetails(previous, localization);
   } catch (error) {
     if (seq === version) {
       details = null;
@@ -511,3 +503,4 @@ document.querySelectorAll('.close').forEach(button => button.onclick = () => but
 refresh();
 setInterval(() => { if (!document.hidden) refresh(true); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
+
