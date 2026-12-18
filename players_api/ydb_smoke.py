@@ -4,7 +4,8 @@ import tempfile
 import time
 from pathlib import Path
 import ydb
-from .ydb_store import YdbRecords, YdbDirectory, initialize
+from .ydb_store import YdbRecords, YdbDirectory, initialize, template
+from .history_link import ROOT, load_history, run
 from .media import Local
 from .service import Player
 
@@ -36,5 +37,26 @@ def main():
             db.execute("DELETE FROM sessions WHERE owner=?",(uid,))
         assert a.viewer(token) is None
         print("PASS real YDB SDK: initialization, records, persistence, transaction deletion, cross-instance session revocation")
+        history = load_history(ROOT / "site/assets/history")
+        schema = template(storage)
+        mapping = run(backend, schema, history)
+        for entries in mapping["seasons"].values():
+            for entry in entries:
+                entry["account"] = uid if entry["nickname"] == "MrAbragadabra" else None
+        plan = run(backend, schema, history, mapping)
+        result = run(backend, schema, history, mapping, apply=True, expected=plan["plan_sha256"],
+                     backup=Path(temp) / "before-history.db")
+        assert result["applied"]
+        with a.db() as db:
+            assert db.execute("SELECT active_season FROM settings").fetchone()[0] == 3
+            assert db.execute("SELECT count(*) FROM players").fetchone()[0] == 1
+            assert db.execute("SELECT count(*) FROM player_seasons WHERE season=1").fetchone()[0] == 9
+            assert db.execute("SELECT count(*) FROM player_seasons WHERE season=2").fetchone()[0] == 15
+            assert a.rarity.totals(db,1)[0] == 9
+            assert a.rarity.totals(db,2)[0] == 15
+        again = run(backend, schema, history, mapping)
+        assert not again["upserts"] and not again["deletes"]
+        print("PASS real YDB SDK: full history import, historical rarity, idempotence; current season unchanged")
 
 if __name__=="__main__": main()
+
