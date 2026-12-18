@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r players_api/requirements-cloud.txt
-      - run: python -m unittest -v players_api.test_service players_api.test_serverless
+      - run: python -m unittest -v players_api.test_service players_api.test_serverless players_api.test_history_link
       - run: |
           node --input-type=module --check < site/js/heads.js
           node --input-type=module --check < site/js/social.js
@@ -105,3 +105,4 @@ jobs:
         run: |
           curl --fail --silent --show-error --retry 3 --max-time 25 https://api.pipinders.ru/healthz |
             python -c 'import json,os,sys; d=json.load(sys.stdin); assert d["ok"] and d["backend"]=="ydb" and d["build"]==os.environ["GITHUB_SHA"]'
+
