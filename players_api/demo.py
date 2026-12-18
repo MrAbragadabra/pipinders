@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .service import Directory, Local, Player, create
+from tools.achievement_translations import dictionary
 
 ROOT = Path(__file__).resolve().parents[1] / "site"
 ORIGIN = "http://127.0.0.1:8787"
@@ -73,6 +74,12 @@ def preview(path):
             raise HTTPException(404)
         return store.issue(players[account])
 
+    translations = dictionary(ROOT)
+
+    @app.get("/assets/achievement-translations.json")
+    def achievement_translations():
+        return translations
+
     for folder in ("css", "js", "assets", "gallery", "resources"):
         app.mount("/" + folder, StaticFiles(directory=ROOT / folder))
 
@@ -93,3 +100,4 @@ if __name__ == "__main__":
     with TemporaryDirectory() as temp:
         print(ORIGIN + "/players.html", flush=True)
         uvicorn.run(preview(Path(temp)), host="127.0.0.1", port=8787)
+

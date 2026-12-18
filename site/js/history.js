@@ -1,4 +1,4 @@
-'use strict';
+import { localizationReady } from './achievement-localization.js?v=1';
 (() => {
   const N = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
   const metrics = {
@@ -11,14 +11,6 @@
     deaths: ['Смерти', v => N.format(v)],
     awards: ['Достижения', v => N.format(v)]
   };
-  const labels = {
-    'bacap':'BlazeandCave’s Advancements', 'biomes':'Биомы', 'building':'Строительство',
-    'challenges':'Супериспытания', 'enchanting':'Зачарование', 'farming':'Фермерство',
-    'mining':'Шахтёрское ремесло', 'monsters':'Монстры', 'potion':'Зелья',
-    'redstone':'Редстоун', 'statistics':'Статистика', 'weaponry':'Оружие',
-    'adventure':'Приключения', 'end':'Энд', 'husbandry':'Животные', 'nether':'Незер'
-  };
-  const categoryName = (key, c) => labels[key.split(':').pop().split('/')[0]] || c.title;
   const el = (tag, text = '', cls = '') => {
     const node = document.createElement(tag);
     node.textContent = text; node.className = cls; return node;
@@ -66,7 +58,9 @@
     }
     return d;
   }
-  function render(host, d) {
+  function render(host, d, localization) {
+    const categoryName = (id, c) => localization.category(id, c.title);
+    const awardName = (id, a) => localization.title(id, a.title);
     const players = d.players;
     const holders = new Map();
     for (const p of players) for (const id of p.earned) holders.set(id, (holders.get(id)||0)+1);
@@ -134,14 +128,14 @@
     function drawAwards(){
       const earned=new Set(selected().earned), query=search.value.trim().toLowerCase();
       const list=Object.entries(d.catalog).filter(([id,a])=>(earned.has(id)||(unearned.checked&&!a.hidden))&&
-        (!category.value||category.value===a.root)&&(!query||a.title.toLowerCase().includes(query)||id.toLowerCase().includes(query)));
+        (!category.value||category.value===a.root)&&localization.matches(id,a.title,query,categoryName(a.root,d.categories[a.root])));
       list.sort(([id,a],[other,b])=>(rareFirst.checked?(holders.get(id)||0)-(holders.get(other)||0):0)||
-        a.title.localeCompare(b.title)||id.localeCompare(other));
+        awardName(id,a).localeCompare(awardName(other,b),'ru')||id.localeCompare(other));
       result.textContent='Показано '+Math.min(shown,list.length)+' из '+list.length+' · '+selected().earned.length+' / '+totalAwards+' получено';
       awards.replaceChildren(...list.slice(0,shown).map(([id,a])=>{
         const count=holders.get(id)||0, [tier,cls]=rarity(count,players.length);
         const box=el('article','','history-award '+(!earned.has(id)?'history-unearned':''));box.title=id;
-        box.append(el('small',categoryName(a.root,d.categories[a.root])),el('strong',a.title),
+        box.append(el('small',categoryName(a.root,d.categories[a.root])),el('strong',awardName(id,a)),
           el('span',tier+' · '+count+' из '+players.length+' ('+N.format(count/players.length*100)+'%)','history-rarity '+cls),
           el('small',earned.has(id)?'Получено':'Не получено'));
         return box;
@@ -161,7 +155,8 @@
     if(![1,2].includes(season))continue;
     fetch('/assets/history/season-'+season+'.json',{credentials:'omit'})
       .then(r=>{if(!r.ok)throw Error('unavailable');return r.json();})
-      .then(d=>render(host,validate(d,season)))
+      .then(async d=>render(host,validate(d,season),await localizationReady))
       .catch(()=>host.replaceChildren(el('p','Архив статистики пока недоступен. Скриншоты сезона доступны ниже.','history-status')));
   }
 })();
+

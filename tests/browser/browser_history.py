@@ -24,6 +24,7 @@ def run():
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.goto(BASE+"/gallery.html")
+            translations=json.loads((ROOT / "assets/achievement-translations.json").read_text())["titles"]
             for n in (1,2):
                 data=json.loads((ROOT / "assets/history" / f"season-{n}.json").read_text())
                 host=page.locator(f'[data-history-season="{n}"]')
@@ -51,6 +52,14 @@ def run():
                 search.fill("zz-no-match-991")
                 expect(host.locator(".history-award")).to_have_count(0)
                 search.fill("")
+                first_award=host.locator(".history-award").first
+                if first_award.count():
+                    award_id=first_award.get_attribute("title")
+                    title=translations[data["catalog"][award_id]["title"]]
+                    expect(first_award.locator("strong")).to_have_text(title)
+                    search.fill(title)
+                    expect(host.locator(".history-award").filter(has_text=title).first).to_be_visible()
+                    search.fill("")
                 category=host.get_by_label("Категория",exact=True)
                 root=next(iter(data["categories"]))
                 category.select_option(root)

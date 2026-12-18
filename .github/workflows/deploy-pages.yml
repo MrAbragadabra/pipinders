@@ -57,7 +57,7 @@ jobs:
         run: python -m unittest discover -s tests/unit -p "test_*.py"
 
       - name: Test flight
-        run: node --test tests/unit/flight.test.mjs
+        run: node --test tests/unit/*.test.mjs
 
       - name: Build and verify website
         run: python tools/build_site.py
@@ -105,3 +105,4 @@ jobs:
       - name: Publish
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+
