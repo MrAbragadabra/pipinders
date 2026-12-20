@@ -110,7 +110,7 @@ class Directory:
                 raise RuntimeError('PROFILE_SEASON does not match the database. Use the offline season transition procedure.')
 
     @contextmanager
-    def db(self, write=False):
+    def db(self, write=False, *, skip_catalog=False):
         db = sqlite3.connect(self.path, timeout=8)
         db.row_factory = sqlite3.Row
         try:
@@ -141,11 +141,13 @@ class Directory:
                     player.stats.model_dump_json(), awards))
         db.execute("""INSERT INTO player_seasons(season,owner,stats,awards,updated_at) VALUES(?,?,?,?,?)
                       ON CONFLICT(season,owner) DO UPDATE SET stats=excluded.stats,
-                      awards=COALESCE(excluded.awards,player_seasons.awards),updated_at=excluded.updated_at""",
+                      awards=COALESCE(excluded.awards,player_seasons.awards),updated_at=excluded.updated_at
+                      WHERE player_seasons.stats IS NOT excluded.stats
+                         OR (excluded.awards IS NOT NULL AND player_seasons.awards IS NOT excluded.awards)""",
                    (self.season, str(player.id), player.stats.model_dump_json(), awards, int(time.time())))
 
     def publish(self, batch, categories=None, catalog=None):
-        with self.db(True) as db:
+        with self.db(True, skip_catalog=catalog is None) as db:
             if not social.settings(db)["social"]:
                 return False
             if categories is not None:
@@ -339,7 +341,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
 
     @app.get("/healthz")
     def health():
-        with store.db() as db:
+        with store.db(skip_catalog=True) as db:
             db.execute("SELECT 1 FROM settings WHERE id=1").fetchone()
         return {"ok": True, **({"backend":"ydb","build":os.getenv("PROFILE_BUILD_SHA","local")} if cloud else {})}
 
@@ -381,7 +383,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
 
     @app.post("/v1/bridge/status")
     def bridge_status():
-        with store.db() as db:
+        with store.db(skip_catalog=True) as db:
             return {"social": social.settings(db)["social"], "season": store.season}
 
     @app.post("/v1/bridge/code")

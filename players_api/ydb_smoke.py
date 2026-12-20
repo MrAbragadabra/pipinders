@@ -6,7 +6,7 @@ from pathlib import Path
 import ydb
 from .ydb_store import YdbRecords, YdbDirectory, initialize
 from .media import Local
-from .service import Player
+from .service import Award, Player
 
 def main():
     if os.environ.get("YDB_ENDPOINT")!="grpc://localhost:2136" or os.environ.get("YDB_DATABASE")!="/local":
@@ -28,6 +28,13 @@ def main():
             db.execute("UPDATE settings SET social=1,uploads=1")
         player=Player(id="c68c6ff8-983c-4107-8cb9-b2e44313ca91",name="CloudTest",
                      stats=dict(ticks=42,walkCm=0,jumps=0,deaths=0,mobs=0,kills=0))
+        a.publish([player], catalog=[Award(id="test:key", title="Test")])
+        compact = YdbDirectory(backend, storage)
+        assert compact.partial and not any(k.startswith("achievement_catalog:") for k in compact.rows)
+        compact.publish([player])
+        assert any(k.startswith("achievement_catalog:") for k in backend.snapshot()[1])
+        with compact.db() as db:
+            assert db.execute("SELECT title FROM achievement_catalog").fetchone()[0] == "Test"
         code=a.issue(player)["code"]
         b=YdbDirectory(YdbRecords(credentials=ydb.AnonymousCredentials()),storage)
         token,uid=b.redeem("127.0.0.1",code)
