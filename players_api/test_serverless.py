@@ -26,14 +26,18 @@ class FakeYdb:
     def schema(self): pass
     def revision(self):
         with self.lock: return self.rev
-    def snapshot(self):
-        with self.lock: return self.rev,dict(self.rows)
-    def commit(self,expected,upserts,deletes):
+    def snapshot(self, *, skip_catalog=False):
+        with self.lock:
+            return self.rev, {k: v for k, v in self.rows.items()
+                              if not skip_catalog or not k.startswith("achievement_catalog:")}
+    def commit(self,expected,upserts,deletes, *, catalog=None):
         with self.lock:
             if expected!=self.rev: raise Conflict()
             self.rows.update(upserts)
             for k in deletes: self.rows.pop(k,None)
             self.rev=uuid4().hex
+            if catalog is not None:
+                self.rev += f":c1:{catalog[0]}:{catalog[1]}"
             return self.rev
 
 class FakeS3(Local):
@@ -71,6 +75,56 @@ class CloudContract(unittest.TestCase):
         raw=io.BytesIO()
         Image.new("RGB",(32,32)).save(raw,"PNG")
         self.raw=raw.getvalue()
+
+    def test_compact_restart_and_full_read(self):
+        awards = [service.Award(id=f"test:{i}", title=f"Title {i}") for i in range(1000)]
+        self.store.publish([], catalog=awards)
+        cold = YdbDirectory(self.backend, self.storage)
+        self.assertTrue(cold.partial)
+        self.assertEqual(len(self.backend.rows) - len(cold.rows), 1000)
+        cold.publish([service.Player(**self.player)])
+        self.assertTrue(cold.partial)
+        with cold.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM achievement_catalog").fetchone()[0], 1000)
+        self.store.publish([], catalog=awards[:1])
+        cold.publish([])
+        self.assertTrue(cold.partial)
+        with cold.db() as db:
+            self.assertEqual(db.execute("SELECT id FROM achievement_catalog").fetchall()[0][0], "test:0")
+        cold.publish([], catalog=[])
+        self.assertFalse(any(k.startswith("achievement_catalog:") for k in self.backend.rows))
+
+    def test_legacy_revision_and_partial_limits(self):
+        self.store.publish([], catalog=[service.Award(id="test:x", title="Title")])
+        self.backend.rev = uuid4().hex
+        cold = YdbDirectory(self.backend, self.storage)
+        self.assertFalse(cold.partial)
+        cold.publish([])
+        other = YdbDirectory(self.backend, self.storage)
+        self.assertTrue(other.partial)
+        before = self.backend.snapshot()
+        for limit in ("MAX_ROWS", "MAX_BYTES"):
+            bound = len(other.rows) if limit == "MAX_ROWS" else sum(
+                len(k.encode()) + len(v.encode()) for k, v in other.rows.items())
+            with patch("players_api.ydb_store." + limit, bound):
+                with self.assertRaises(service.HTTPException) as error:
+                    other.publish([])
+                self.assertEqual(error.exception.status_code, 503)
+        self.assertEqual(before, self.backend.snapshot())
+
+    def test_heartbeat_preserves_unchanged_awards(self):
+        player = service.Player(**self.player, achievements=[dict(id="test:a", title="Title")])
+        with patch("players_api.service.time.time", return_value=100):
+            self.store.publish([player])
+        before = dict(self.backend.rows)
+        with patch("players_api.service.time.time", return_value=200):
+            self.store.publish([service.Player(**self.player)])
+        self.assertEqual([k.split(":")[0] for k,v in self.backend.rows.items() if before.get(k)!=v],
+                         ["heartbeat"])
+        player.achievements = []
+        self.store.publish([player])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT awards FROM player_seasons").fetchone()[0], "[]")
 
     def test_signed_form_exact_key_and_size(self):
         from .media import S3
