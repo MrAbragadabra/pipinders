@@ -62,7 +62,7 @@ export function awardsView(data, localization) {
   render();
 }
 
-export function community({ request, api, refresh, selectProfileSeason }) {
+export function community({ request, api, refresh, selectProfileSeason, getSeasons }) {
   let panel, offset = 0, feedId = 0, ratingId = 0;
   const member = () => panel?.members.find(m => m.id === $('member').value);
   const post = (path, body) => request(path, 'POST', body);
@@ -75,7 +75,7 @@ export function community({ request, api, refresh, selectProfileSeason }) {
     const id = ++ratingId;
     const metric = $('metric').value;
     try {
-      const seasons = await request('/v1/seasons');
+      const seasons = await getSeasons();
       if (id !== ratingId || $('rating').hidden) return;
       const picker = $('ratingSeason');
       const previous = picker.value;

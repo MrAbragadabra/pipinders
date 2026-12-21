@@ -52,9 +52,16 @@ export function createLocalizer({ titles = {}, ids = {} } = {}) {
   return { title, category, matches };
 }
 
-export const localizationReady = typeof window === 'undefined' ? Promise.resolve(createLocalizer()) : fetch('/assets/achievement-translations.json', {
-  credentials: 'omit', signal: AbortSignal.timeout?.(8000)
-}).then(response => {
-  if (!response.ok) throw Error('Translation dictionary unavailable');
-  return response.json();
-}).then(createLocalizer).catch(() => createLocalizer());
+let localization;
+export function loadLocalization(priority = 'auto') {
+  localization ??= fetch('/assets/achievement-translations.json', {
+    credentials: 'omit', priority, signal: AbortSignal.timeout(8000)
+  }).then(response => {
+    if (!response.ok) throw Error('Translation dictionary unavailable');
+    return response.json();
+  }).then(createLocalizer).catch(() => {
+    localization = null;
+    return createLocalizer();
+  });
+  return localization;
+}
