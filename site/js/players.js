@@ -1,20 +1,33 @@
-import { awardsView, community } from './social.js?v=4';
-import { localizationReady } from './achievement-localization.js?v=1';
+import { awardsView, community } from './social.js?v=5';
+import { loadLocalization } from './achievement-localization.js?v=3';
 import { head } from './heads.js';
 
 const $ = id => document.getElementById(id);
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const api = local ? '' : 'https://api.pipinders.ru';
-const pages = community({ request, api, refresh, selectProfileSeason });
+const pages = community({ request, api, refresh, selectProfileSeason, getSeasons });
 let enabled = true, administrator = false, directUploads = false;
-let lastDetails = 0, lastRating = 0, seasonCache = null, seasonCacheAt = 0;
+const profileTTL = 120000;
+const profileCache = new Map();
+let activeSeason, seasonCache, seasonRequest, profileRequest, listRequest;
+let lastDetails = 0, lastRating = 0, access, changingSession = false;
 const mobile = matchMedia('(max-width: 800px)');
 const world = { overworld: 'Верхний мир', nether: 'Незер', end: 'Энд', other: 'Другой мир' };
 let players = [], me, fresh, selected, details, onlineOnly = false, index = 0;
-let version = 0, listing = 0, uploading = false;
+let uploading = false, renderedAwards = null, awardsRequest = null;
+let localizationPrefetchScheduled = false;
 let profileSeason = null;
 function selectProfileSeason(value) { profileSeason = value || null; }
-$('profileSeason').onchange = () => { selectProfileSeason($('profileSeason').value); if (selected) loadDetails(); };
+$('profileSeason').onchange = () => {
+  selectProfileSeason($('profileSeason').value);
+  if (!selected) return;
+  $('viewer').close();
+  $('titleDialog').close();
+  $('content').hidden = true;
+  details = null;
+  $('status').textContent = 'Загрузка…';
+  loadDetails();
+};
 const number = n => n.toLocaleString('ru-RU');
 const mb = n => (n / 1048576).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 const current = () => players.find(p => p.id === selected);
@@ -43,26 +56,35 @@ function operation(path, method, body) {
   return path === '/v1/players' ? 'Загружаем игроков…' : 'Загружаем профиль…';
 }
 
-function request(path, method = 'GET', body) {
-  return PipindersUI.during(operation(path, method, body), () => send(path, method, body),
+function request(path, method = 'GET', body, signal) {
+  return PipindersUI.during(operation(path, method, body), () => send(path, method, body, signal),
     method === 'GET' ? 200 : 0);
 }
 
-async function send(path, method, body) {
+async function send(path, method, body, signal) {
   const file = body instanceof File;
+  const timeout = AbortSignal.timeout(file ? 180000 : path.endsWith('/finish') ? 55000 : 30000);
   const response = await fetch(api + path, {
     method, credentials: 'include', cache: 'no-store',
     headers: body && !file ? { 'Content-Type': 'application/json' } : {},
     body: file ? body : JSON.stringify(body),
-    signal: AbortSignal.timeout(file ? 180000 : path.endsWith('/finish') ? 55000 : 30000),
-  }).catch(() => { throw Error('Нет связи с сервером. Попробуй позже.'); });
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  }).catch(() => {
+    signal?.throwIfAborted();
+    throw Error('Нет связи с сервером. Попробуй позже.');
+  });
   const result = await response.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-    if (response.status === 401 && path !== '/v1/login') refresh();
+    if (response.status === 401 && !['/v1/login', '/v1/players'].includes(path) && !changingSession) {
+      resetAccess();
+      refresh(false, true);
+    }
     if (response.status === 422 && Array.isArray(result?.detail)) throw Error('Проверь введённые данные.');
     if (response.status === 413) throw Error(result?.detail || 'Слишком большой файл или запрос.');
     throw Error(typeof result?.detail === 'string' ? result.detail : 'Не удалось выполнить запрос.');
   }
+  if (method !== 'GET' && path.startsWith('/v1/admin/')) invalidateProfiles();
   return result;
 }
 
@@ -132,6 +154,7 @@ function selectTab(name) {
     $(tab + 'Tab').setAttribute('aria-pressed', tab === name);
     $(panel).hidden = tab !== name;
   }
+  if (name === 'awards') renderAwards();
 }
 for (const tab of Object.keys(tabs)) $(tab + 'Tab').onclick = () => selectTab(tab);
 
@@ -146,6 +169,7 @@ async function changeVideo(id) {
   try {
     if (id) await request('/v1/videos/' + uid + '/' + id, 'DELETE');
     else await request('/v1/videos', 'POST', {url});
+    invalidateProfiles(uid);
     if (selected === uid) {
       if (!id) $('videoUrl').value = '';
       await loadDetails();
@@ -184,7 +208,7 @@ function renderVideos() {
   $('videoGrid').replaceChildren(...cards.length ? cards : [element('p', 'Видео пока нет.')]);
 }
 
-function renderDetails(previous, localization) {
+function renderDetails(previous) {
   renderVideos();
   const { stats: s, photos, achievements, used, limit } = details;
   $('seasonStatus').textContent = details.participated ? '' : 'Нет прогресса в этом сезоне';
@@ -240,46 +264,167 @@ function renderDetails(previous, localization) {
     }));
     if (!photos.length) $('photos').append(element('p', 'Скриншотов пока нет.'));
   }
-  awardsView(details, localization);
+  if (renderedAwards !== details) {
+    $('awards').replaceChildren();
+    $('rarityInfo').textContent = '';
+  }
+  if (!$('achievements').hidden) renderAwards();
   $('content').hidden = false;
 }
 
-async function loadDetails() {
-  const seq = ++version;
-  const uid = selected;
-  try {
-    if (!seasonCache || Date.now()-seasonCacheAt >= 300000) {
-      seasonCache = await request('/v1/seasons'); seasonCacheAt = Date.now();
-    }
-    const seasonData = seasonCache; lastDetails = Date.now();
-    if (seq !== version || uid !== selected) return;
-    const chosen = seasonData.seasons.some(s => String(s.id) === String(profileSeason)) ? profileSeason : String(seasonData.active);
-    $('profileSeason').replaceChildren(...seasonData.seasons.map(s => new Option('Сезон ' + s.id + (s.id === seasonData.active ? ' · текущий' : ''), s.id)));
-    $('profileSeason').value = chosen;
-    const data = await request('/v1/players/' + uid + '?season=' + encodeURIComponent(chosen));
-    const localization = await localizationReady;
-    if (seq !== version || uid !== selected) return;
-    if ($('viewer').open) return;
-    if (JSON.stringify(data) === JSON.stringify(details)) {
-      $('status').textContent = '';
-      return;
-    }
-    const previous = details;
-    details = data;
-    $('status').textContent = '';
-    renderDetails(previous, localization);
-  } catch (error) {
-    if (seq === version) {
-      details = null;
-      $('viewer').close();
-      $('content').hidden = $('customize').hidden = $('cover').hidden = $('titleText').hidden = true;
-      $('videoGrid').replaceChildren(); $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
-      $('status').textContent = error.message;
-    }
+function renderAwards() {
+  const data = details;
+  if (!data || renderedAwards === data || awardsRequest === data) return;
+  awardsRequest = data;
+  $('rarityInfo').textContent = 'Загружаем достижения…';
+  loadLocalization().then(localization => {
+    if (details !== data) return;
+    awardsView(data, localization);
+    renderedAwards = data;
+  }).finally(() => {
+    if (awardsRequest === data) awardsRequest = null;
+  });
+}
+
+function prefetchLocalization() {
+  if (localizationPrefetchScheduled) return;
+  localizationPrefetchScheduled = true;
+  // Give the profile a paint before scheduling the optional dictionary request.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const whenIdle = () => {
+      if (!details || document.hidden) {
+        localizationPrefetchScheduled = false;
+        return;
+      }
+      const critical = [listRequest, profileRequest, seasonRequest].filter(Boolean);
+      if (critical.length) {
+        Promise.allSettled(critical.map(request => request.promise)).then(schedule);
+        return;
+      }
+      loadLocalization('low');
+    };
+    const schedule = () => {
+      if (window.requestIdleCallback) window.requestIdleCallback(whenIdle);
+      else setTimeout(whenIdle, 0);
+    };
+    schedule();
+  }));
+}
+
+function cancelProfile() {
+  profileRequest?.controller.abort();
+  profileRequest = null;
+}
+
+function invalidateProfiles(uid) {
+  for (const [key, entry] of profileCache) {
+    if (!uid || entry.uid === uid) profileCache.delete(key);
   }
+  if (!uid || profileRequest?.uid === uid) cancelProfile();
+}
+
+function resetAccess() {
+  access = null;
+  invalidateProfiles();
+  seasonRequest?.controller.abort();
+  seasonRequest = seasonCache = null;
+  selected = details = renderedAwards = null;
+  profileSeason = null;
+  $('viewer').close();
+  $('titleDialog').close();
+  $('panel').hidden = $('panelLink').hidden = $('rating').hidden = true;
+  $('profile').hidden = $('content').hidden = $('cover').hidden = $('titleText').hidden = $('customize').hidden = true;
+  $('cover').removeAttribute('src');
+}
+
+function getSeasons() {
+  if (seasonCache?.expires > Date.now()) return Promise.resolve(seasonCache.data);
+  if (seasonRequest) return seasonRequest.promise;
+  const controller = new AbortController();
+  const pending = {controller};
+  seasonRequest = pending;
+  pending.promise = send('/v1/seasons', 'GET', undefined, controller.signal).then(data => {
+    seasonCache = {data, expires: Date.now() + 300000};
+    return data;
+  }).finally(() => {
+    if (seasonRequest === pending) seasonRequest = null;
+  });
+  return pending.promise;
+}
+
+function syncProfileSeason(seasons = seasonCache?.data) {
+  const picker = $('profileSeason');
+  const currentSeason = seasons?.active ?? activeSeason ?? details?.season;
+  const shown = details?.season ?? profileSeason ?? currentSeason;
+  const options = seasons?.seasons ?? (shown == null ? [] : [{id: shown}]);
+  picker.replaceChildren(...options.map(({id}) => new Option(
+    'Сезон ' + id + (String(id) === String(currentSeason) ? ' · текущий' : ''), id)));
+  if (shown != null) picker.value = shown;
+  picker.disabled = !seasons;
+}
+
+function updateProfileSeasons() {
+  getSeasons().then(data => {
+    if (seasonCache?.data === data && selected) syncProfileSeason(data);
+  }).catch(() => {
+    // Keep details visible. Metadata will be retried on navigation or the next poll.
+  });
+}
+
+function showDetails(data, fetchedAt = Date.now()) {
+  lastDetails = fetchedAt;
+  if ($('status').textContent !== 'Ссылка скопирована') $('status').textContent = '';
+  if (data === details) return;
+  const previous = details;
+  details = data;
+  syncProfileSeason();
+  renderDetails(previous);
+  prefetchLocalization();
+}
+
+function loadDetails(revalidate = false) {
+  if (!selected || changingSession) return;
+  const uid = selected;
+  const season = profileSeason ?? activeSeason;
+  const key = uid + ':' + (season ?? '');
+  if (profileRequest?.key === key) return profileRequest.promise;
+  cancelProfile();
+
+  const cached = profileCache.get(key);
+  if (cached?.expires > Date.now() && !revalidate) {
+    showDetails(cached.data, cached.expires - profileTTL);
+    return;
+  }
+
+  const controller = new AbortController();
+  const pending = {key, uid, controller};
+  profileRequest = pending;
+  const query = season == null ? '' : '?season=' + encodeURIComponent(season);
+  pending.promise = request('/v1/players/' + uid + query, 'GET', undefined, controller.signal).then(data => {
+    if (profileRequest !== pending || selected !== uid) return;
+    if (cached && JSON.stringify(cached.data) === JSON.stringify(data)) data = cached.data;
+    const cacheKey = uid + ':' + data.season;
+    profileCache.delete(cacheKey);
+    profileCache.set(cacheKey, {uid, data, expires: Date.now() + profileTTL});
+    if (profileCache.size > 24) profileCache.delete(profileCache.keys().next().value);
+    if (!$('viewer').open) showDetails(data);
+  }).catch(error => {
+    if (profileRequest !== pending) return;
+    invalidateProfiles(uid);
+    details = renderedAwards = null;
+    $('viewer').close();
+    $('titleDialog').close();
+    $('content').hidden = $('customize').hidden = $('cover').hidden = $('titleText').hidden = true;
+    $('videoGrid').replaceChildren(); $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
+    $('status').textContent = error.message;
+  }).finally(() => {
+    if (profileRequest === pending) profileRequest = null;
+  });
+  return pending.promise;
 }
 
 function route(force = false) {
+  if (changingSession || !access) return;
   const id = location.hash.slice(1);
   const unavailable = !enabled && !administrator;
   const panel = id === 'admin' && administrator;
@@ -295,9 +440,9 @@ function route(force = false) {
     else $(link).removeAttribute('aria-current');
   }
   if (panel || rating || unavailable) {
+    cancelProfile();
     selected = null;
     details = null;
-    version++;
     $('viewer').close();
     $('titleDialog').close();
     $('content').hidden = true;
@@ -317,6 +462,7 @@ function route(force = false) {
     !mobile.matches && (current() || players.find(p => p.id === me) || players.find(p => p.dimension && p.photos) || players.find(p => p.dimension) || players[0]);
   const changed = selected !== match?.id;
   if (changed || force) {
+    cancelProfile();
     $('cover').hidden = $('titleText').hidden = $('customize').hidden = true;
     $('cover').removeAttribute('src');
     $('category').value = $('findAward').value = '';
@@ -326,7 +472,7 @@ function route(force = false) {
     $('awards').replaceChildren();
     $('viewer').close();
     selected = match?.id;
-    details = null;
+    details = renderedAwards = null;
     $('content').hidden = true;
     $('status').textContent = 'Загрузка…';
     $('uploadStatus').textContent = '';
@@ -344,23 +490,48 @@ function route(force = false) {
   }
   identity();
   if (mobile.matches && changed) $('profile').focus({ preventScroll: true });
-  if (!$('viewer').open && (!uploading || !details)) loadDetails();
+  if (!$('viewer').open && !details) loadDetails();
+  updateProfileSeasons();
 }
 
-async function refresh(background = false) {
-  const seq = ++listing;
+function refresh(background = false, force = false) {
+  if (changingSession) return;
+  if (listRequest && !force) return listRequest.promise;
+  listRequest?.controller.abort();
+  const controller = new AbortController();
+  const pending = {controller};
+  listRequest = pending;
+  pending.promise = refreshRoster(background, pending).finally(() => {
+    if (listRequest === pending) listRequest = null;
+  });
+  return pending.promise;
+}
+
+async function refreshRoster(background, pending) {
   try {
-    const data = await (background ? send('/v1/players', 'GET') : request('/v1/players'));
-    if (seq !== listing) return;
-    const changed = me !== data.me || administrator !== data.admin || enabled !== data.social;
-    if (changed) { profileSeason = null; seasonCache = null; }
+    const data = await (background ? send : request)('/v1/players', 'GET', undefined, pending.controller.signal);
+    if (listRequest !== pending) return;
+    const nextAccess = JSON.stringify([data.me, data.admin, data.social, data.uploads, data.file_mib, data.default_quota_bytes]);
+    const changed = access !== nextAccess || activeSeason !== data.season;
+    if (changed) resetAccess();
     if (administrator && !data.admin) pages.reset();
+    access = nextAccess;
+    activeSeason = data.season;
     administrator = data.admin;
     directUploads = !!data.directUploads;
     enabled = data.social;
 
     const oldList = JSON.stringify(players);
     const oldFresh = fresh;
+    const nextPlayers = new Map(data.players.map(player => [player.id, player]));
+    let selectedChanged = false;
+    for (const player of players) {
+      const next = nextPlayers.get(player.id);
+      if (!next || next.photos !== player.photos || next.title !== player.title) {
+        invalidateProfiles(player.id);
+        if (selected === player.id) selectedChanged = true;
+      }
+    }
     ({ players, me, fresh } = data);
     players.sort((a,b) => Number(!!b.dimension) - Number(!!a.dimension) ||
       Number(b.admin) - Number(a.admin) || b.photos - a.photos);
@@ -377,10 +548,14 @@ async function refresh(background = false) {
     if (!fresh) filter(false);
     if (!changed && oldFresh === fresh && oldList === JSON.stringify(players)) {
       if (!$('rating').hidden && Date.now()-lastRating > 300000) { lastRating=Date.now(); pages.rating(); }
-      if (selected && !$('viewer').open && !uploading && Date.now()-lastDetails>120000) loadDetails();
+      if (selected && !$('viewer').open && !uploading && Date.now()-lastDetails > profileTTL) {
+        loadDetails(true);
+        updateProfileSeasons();
+      }
     } else route(changed);
+    if (selectedChanged && selected && !$('viewer').open && !uploading) loadDetails(true);
   } catch (error) {
-    if (seq !== listing) return;
+    if (listRequest !== pending) return;
     fresh = false;
     $('network').hidden = false;
     $('network').textContent = 'Список игроков временно недоступен. Повторим запрос автоматически.';
@@ -388,7 +563,8 @@ async function refresh(background = false) {
     $('online').prepend(statusIcon('offline'));
     $('live').disabled = true;
     // Do not keep sensitive profile or moderation data visible on an unverified connection.
-    players = []; me = null; administrator = false; details = null; selected = null; version++;
+    resetAccess();
+    players = []; me = null; administrator = false;
     pages.reset();
     $('panel').hidden = $('panelLink').hidden = $('profile').hidden = $('content').hidden = true;
     $('rating').hidden = true; $('ranking').replaceChildren(); $('viewer').close();
@@ -428,20 +604,34 @@ $('sample').onclick = async () => {
   try { $('code').value = (await request('/demo/code?account=' + $('demoUser').value, 'POST')).code; }
   catch (error) { $('loginStatus').textContent = error.message; }
 };
+function beginSessionChange() {
+  changingSession = true;
+  resetAccess();
+  listRequest?.controller.abort();
+  listRequest = null;
+}
+
 $('login').onsubmit = async event => {
   event.preventDefault();
+  if (changingSession) return;
   const submit = $('login').querySelector('button');
   submit.disabled = true;
+  beginSessionChange();
   try {
     const result = await request('/v1/login', 'POST', { code: $('code').value });
     $('auth').close();
     location.hash = enabled ? result.id : 'admin';
-    await refresh();
   } catch (error) { $('loginStatus').textContent = error.message; }
-  finally { submit.disabled = false; }
+  finally {
+    changingSession = false;
+    await refresh(false, true);
+    submit.disabled = false;
+  }
 };
 $('signout').onclick = async () => {
+  if (changingSession) return;
   $('signout').disabled = true;
+  beginSessionChange();
   try {
     await request('/v1/logout', 'POST');
     pages.reset();
@@ -453,24 +643,28 @@ $('signout').onclick = async () => {
     me = null;
     $('manage').hidden = $('signout').hidden = true;
     $('signin').textContent = 'Войти в профиль';
-    await refresh();
   } catch (error) { await PipindersUI.ask('Не удалось выйти', error.message); }
-  finally { $('signout').disabled = false; }
+  finally {
+    changingSession = false;
+    await refresh(false, true);
+    $('signout').disabled = false;
+  }
 };
 
 $('add').onclick = () => $('files').click();
 $('files').onchange = async () => {
   const files = [...$('files').files];
   $('files').value = '';
-  if (!files.length || uploading || me !== selected) return;
+  if (!files.length || uploading || !details || me !== selected) return;
   const uid = me;
+  const {limit, used, fileMiB} = details;
   uploading = $('add').disabled = true;
   let count = 0;
   try {
-    let remaining = (details.limit ?? Infinity) - details.used;
+    let remaining = (limit ?? Infinity) - used;
     for (const file of files) {
       if (uid !== me || selected !== uid) break;
-      if (file.size > details.fileMiB * 1048576) throw Error('Один файл должен быть не больше ' + details.fileMiB + ' МиБ.');
+      if (file.size > fileMiB * 1048576) throw Error('Один файл должен быть не больше ' + fileMiB + ' МиБ.');
       if (file.size > remaining) throw Error('Не хватает места в галерее.');
       $('uploadStatus').textContent = 'Загрузка ' + (count + 1) + ' из ' + files.length + '…';
       if (directUploads) {
@@ -485,6 +679,7 @@ $('files').onchange = async () => {
         if (!uploaded.ok) throw Error('Ошибка передачи снимка в хранилище.');
         await request('/v1/upload/'+ticket.id+'/finish','POST',{});
       } else await request('/v1/photos', 'POST', file);
+      invalidateProfiles(uid);
       remaining -= file.size;
       count++;
     }
@@ -518,6 +713,7 @@ $('viewer').onkeydown = event => {
 };
 bindGallerySwipe($('stage'), showPhoto);
 $('remove').onclick = async () => {
+  const uid = selected;
   const photo = details.photos[index].id;
   const accepted = await PipindersUI.ask('Удалить снимок?',
     'Снимок удалится навсегда. Восстановить его не получится.', 'Удалить навсегда', { danger: true });
@@ -526,6 +722,8 @@ $('remove').onclick = async () => {
   $('remove').disabled = true;
   try {
     await request('/v1/photos/' + photo + '?permanent=true', 'DELETE');
+    invalidateProfiles(uid);
+    if (uid !== selected) return;
     $('viewer').close();
     $('uploadStatus').textContent = 'Снимок удалён.';
     loadDetails();
@@ -533,7 +731,10 @@ $('remove').onclick = async () => {
   finally { $('pin').disabled = $('remove').disabled = false; }
 };
 async function customize(payload) {
+  const uid = selected;
   await request('/v1/me', 'POST', payload);
+  invalidateProfiles(uid);
+  if (uid !== selected) return;
   $('viewer').close();
   await loadDetails();
 }
