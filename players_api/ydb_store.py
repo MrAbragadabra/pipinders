@@ -20,6 +20,7 @@ from .service import Directory
 from . import social
 
 TABLES = {
+    "media_limits": ("id",), "videos": ("owner", "video_id"),
     "players": ("id",), "heartbeat": ("id",), "codes": ("hash",),
     "sessions": ("hash",), "photos": ("id",), "attempts": ("ip",),
     "award_revision": (), "settings": ("id",), "members": ("id",),

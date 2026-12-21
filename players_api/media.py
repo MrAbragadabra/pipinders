@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 QUOTA = 100 * 1024**2
-_decoders = BoundedSemaphore(2)
+_decoders = BoundedSemaphore(1)
 
 
 def encode(raw: bytes):
@@ -16,18 +16,22 @@ def encode(raw: bytes):
     with _decoders:
         try:
             with Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as img:
-                if img.width * img.height > 32_000_000 or getattr(img, "is_animated", False):
+                if getattr(img, "is_animated", False):
                     raise ValueError()
-                img.load()
-                frame = ImageOps.exif_transpose(img).convert("RGB")
+                # Fit the WebP dimension range and bound encoder memory for large captures.
+                if img.width * img.height > 40_000_000 or max(img.size) > 16383:
+                    scale = min(16383 / max(img.size), (40_000_000 / (img.width * img.height)) ** .5)
+                    img.thumbnail(tuple(max(1, int(n * scale)) for n in img.size))
+                ImageOps.exif_transpose(img, in_place=True)
+                frame = img if img.mode == "RGB" else img.convert("RGB")
                 frame.info.clear()
                 full, thumb = BytesIO(), BytesIO()
-                frame.save(full, "WEBP", quality=94)
+                frame.save(full, "WEBP", quality=90)
                 frame.thumbnail((640, 400))
                 frame.save(thumb, "WEBP", quality=82)
                 return full.getvalue(), thumb.getvalue()
         except (ValueError, SyntaxError, OSError, Image.DecompressionBombError):
-            raise HTTPException(422, "Нужен статичный PNG, JPEG или WebP до 32 Мп.") from None
+            raise HTTPException(422, "Нужен статичный PNG, JPEG или WebP. Не удалось декодировать снимок.") from None
 
 
 class Local:

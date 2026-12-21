@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import social
 from .media import encode
 
-MAX_UPLOAD = 16 * 1024**2
+MAX_UPLOAD = 100 * 1024**2
 TICKET_TTL = 120
 
 
@@ -37,6 +37,7 @@ def register(app, store, owner):
         key = str(uuid4())
         with store.db(True) as db:
             social.allow_upload(db, uid)
+            social.check_size(db, body.size)
             if db.execute("SELECT 1 FROM photos WHERE owner=? AND state IN ('pending','processing')", (uid,)).fetchone():
                 raise HTTPException(409, "Предыдущая загрузка ещё не завершена.")
             limit = social.quota(db, uid)
@@ -64,8 +65,11 @@ def register(app, store, owner):
             if row["state"] != "pending" or time.time()-row["created"] > TICKET_TTL+60:
                 raise HTTPException(409,"Загрузка просрочена или уже обрабатывается.")
             reserved = row["size"]
+            maximum = social.file_mib(db)
             db.execute("UPDATE photos SET state='processing',created=? WHERE id=?", (time.time(),key))
         try:
+            if reserved > maximum * 1024**2:
+                raise HTTPException(413, "Лимит размера снимка изменился.")
             raw = store.storage.read_staging(key, reserved)
             full, thumb = encode(raw)
             size = max(len(raw),len(full))
@@ -80,6 +84,7 @@ def register(app, store, owner):
             store.storage.put(key+"-thumb",thumb)
             with store.db(True) as db:
                 social.allow_upload(db,uid)
+                social.check_size(db, len(raw))
                 limit = social.quota(db,uid)
                 if limit is not None and store.used(db,uid)>limit:
                     raise HTTPException(413,"Квота изменилась.")

@@ -168,7 +168,47 @@ class CloudContract(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/upload/"+key+"/finish",json={}).status_code,422)
         self.assertEqual(self.client.get("/v1/photos/"+key,follow_redirects=False).status_code,404)
         self.assertNotIn(key,self.storage.staging)
-        self.assertEqual(self.client.post("/v1/upload/start",json={"size":17*1024**2}).status_code,422)
+        self.assertEqual(self.client.post("/v1/upload/start",json={"size":10*1024**2+1}).status_code,413)
+        self.client.post("/v1/upload/start",json={"size":10*1024**2}).raise_for_status()
+
+    def test_media_restart(self):
+        with self.store.db(True) as db:
+            db.execute("INSERT INTO media_limits VALUES(1,2)")
+        self.client.post("/v1/videos",json={"url":"https://youtube.com/watch?v=abcdefghijk"}).raise_for_status()
+        reopened = YdbDirectory(self.backend,self.storage)
+        with reopened.db() as db:
+            self.assertEqual(service.social.file_mib(db), 2)
+            self.assertEqual(db.execute("SELECT video_id FROM videos").fetchone()[0], "abcdefghijk")
+        self.assertEqual(self.client.post("/v1/upload/start",json={"size":2097153}).status_code,413)
+        self.assertEqual(self.client.get("/v1/players/"+self.uid).json()["videos"], ["abcdefghijk"])
+
+    def test_legacy_purge(self):
+        from .purge_quarantine import preview, purge
+        old, live = str(uuid4()), str(uuid4())
+        with self.store.db(True) as db:
+            for key, state in [(old, "quarantined"), (live, "ready")]:
+                db.execute("INSERT INTO photos(id,owner,state,size) VALUES(?,?,?,1)", (key,self.uid,state))
+                self.storage.put(key,b"x")
+                self.storage.put(key+"-thumb",b"y")
+        rows, token = preview(self.store, "test")
+        self.assertEqual([r[0] for r in rows], [old])
+        with self.assertRaises(ValueError):
+            purge(self.store, "different", token)
+        self.assertTrue(self.storage.get(old))
+        with self.store.db(True) as db:
+            db.execute("UPDATE photos SET state='ready' WHERE id=?", (old,))
+        with self.assertRaises(ValueError):
+            purge(self.store, "test", token)
+        with self.store.db(True) as db:
+            db.execute("UPDATE photos SET state='quarantined' WHERE id=?", (old,))
+        self.assertEqual(purge(self.store, "test", token), [])
+        self.assertEqual(preview(self.store, "test")[0], [])
+        for suffix in ("", "-thumb"):
+            with self.assertRaises(FileNotFoundError):
+                self.storage.get(old+suffix)
+            self.assertTrue(self.storage.get(live+suffix))
+        with YdbDirectory(self.backend,self.storage).db() as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT id FROM photos")], [live])
 
     def test_conflicting_writers(self):
         second=YdbDirectory(self.backend,self.storage)
