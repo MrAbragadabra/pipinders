@@ -75,6 +75,16 @@ class S3:
     def staging_args(self,key):
         return dict(Bucket=self.bucket,Key="staging/"+key)
 
+    def has_staging(self, key):
+        from botocore.exceptions import ClientError
+        try:
+            self.client.head_object(**self.staging_args(key))
+        except ClientError as error:
+            if str(error.response["Error"]["Code"]) in {"404", "NoSuchKey", "NotFound"}:
+                return False
+            raise
+        return True
+
     def upload_form(self,key,size,ttl):
         return self.client.generate_presigned_post(self.bucket,"staging/"+key,
             Conditions=[["content-length-range",1,size]], ExpiresIn=ttl)

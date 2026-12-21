@@ -10,11 +10,11 @@
   <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
   <script src="/js/theme.js?v=2"></script>
   <link rel="stylesheet" href="/css/base.css?v=13">
-  <link rel="stylesheet" href="/css/players.css?v=5">
+  <link rel="stylesheet" href="/css/players.css?v=6">
   <script src="/js/feedback.js?v=1" defer></script>
   <script src="/js/theme-runtime.js?v=4" defer></script>
   <script src="/js/gallery-image.js?v=3" defer></script>
-  <script type="module" src="/js/players.js?v=8"></script>
+  <script type="module" src="/js/players.js?v=9"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти к содержанию</a>
@@ -126,15 +126,19 @@
               <div id="titleText" hidden></div>
               <div id="presence"></div>
             </div>
+            <div class="profile-share">
             <button id="share" aria-label="Скопировать ссылку на профиль" title="Скопировать ссылку">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 10V7l4-4h8v8l-4 4h-3M10 9H7l-4 4v8h8l4-4v-3M8 16l8-8"/></svg>
             </button>
+            <span id="shareFeedback" role="status" hidden></span>
+            </div>
           </div>
           <div class="controls" id="customize" hidden>
             <button id="editTitle">Мой титул</button>
             <button id="clearCover">Снять обложку</button>
           </div>
           <div id="status" role="status"></div>
+          <div id="profileLoading" role="status" hidden>Загружаем профиль…</div>
           <div id="content" hidden>
             <div class="toolbar"><label for="profileSeason">Статистика сезона</label><select id="profileSeason"></select><span id="seasonStatus"></span></div>
             <div id="stats"></div>
@@ -148,6 +152,7 @@
                 <div><label for="quota" id="usage"></label><progress id="quota"></progress></div>
                 <input type="file" id="files" accept="image/png,image/jpeg,image/webp" multiple hidden>
                 <button class="action" id="add">+ Добавить</button>
+                <button class="subtle" id="recoverUpload" hidden>Восстановить загрузку</button>
                 <small id="uploadHint">Снимки видны всем. Проверь, что в чате и на экране нет личных данных.</small>
               </div>
               <div id="uploadStatus" role="status"></div>

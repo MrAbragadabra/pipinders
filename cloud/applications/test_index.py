@@ -7,14 +7,32 @@ import unittest
 from contextlib import redirect_stdout
 from email import policy
 from email.parser import BytesParser
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 import index
 
+class MinecraftLookupTests(unittest.TestCase):
+    def test_upstream_results_cache_and_budget(self):
+        with (patch.object(index, "lookup_cache", index.OrderedDict()),
+              patch.object(index, "lookup_requests", index.deque()),
+              patch.object(index, "urlopen") as upstream):
+            upstream.return_value.__enter__.return_value.read.return_value = json.dumps(
+                {"name": "TestPlayer", "id": "a" * 32}).encode()
+            self.assertEqual(index.minecraft_profile("TestPlayer", "test-ip"), "found")
+            self.assertEqual(index.minecraft_profile("TESTPLAYER", "test-ip"), "found")
+            self.assertEqual(upstream.call_count, 1)
+            upstream.side_effect = HTTPError("https://example.invalid", 404, "missing", {}, None)
+            self.assertEqual(index.minecraft_profile("MissingName", "test-ip"), "missing")
+            upstream.side_effect = HTTPError("https://example.invalid", 429, "slow down", {}, None)
+            for suffix in range(5):
+                self.assertEqual(index.minecraft_profile(f"Player{suffix}", "test-ip"), "unavailable")
+            self.assertEqual(upstream.call_count, 6)
+
 
 class HandlerTests(unittest.TestCase):
     def setUp(self):
-        self.data = dict(nickname="TestPlayer", contact="@test_player",
+        self.data = dict(nickname="TestPlayer", contact="@test_player", email="player@example.test",
                          about="Тестовая анкета.\nЛюблю строить.", website="",
                          captchaToken="test-token", rules=True, privacy=True)
         env = patch.dict(os.environ, {"SMTP_PASSWORD": "fake", "SMARTCAPTCHA_SERVER_KEY": "fake"}, clear=True)
@@ -22,6 +40,7 @@ class HandlerTests(unittest.TestCase):
         self.addCleanup(env.stop)
         self.captcha = patch.object(index, "verify_captcha", return_value=True).start()
         self.mail = patch.object(index, "send_mail").start()
+        self.lookup = patch.object(index, "minecraft_profile", return_value="found").start()
         self.addCleanup(patch.stopall)
 
     def event(self, **overrides):
@@ -39,7 +58,7 @@ class HandlerTests(unittest.TestCase):
         reply = json.loads(self.call(200)["body"])
         self.assertRegex(reply["id"], r"^[A-F0-9]{12}$")
         self.captcha.assert_called_once_with("test-token", "192.0.2.1")
-        self.mail.assert_called_once_with({k:self.data[k] for k in ("nickname","contact","about")}, reply["id"])
+        self.mail.assert_called_once_with({k:self.data[k] for k in ("nickname","contact","email","about")}, reply["id"])
 
     def test_base64(self):
         body = base64.b64encode(json.dumps(self.data).encode()).decode()
@@ -47,11 +66,22 @@ class HandlerTests(unittest.TestCase):
 
     def test_origins_and_methods(self):
         self.assertEqual(self.call(204, httpMethod="OPTIONS")["body"], "")
-        self.call(405, httpMethod="GET")
+        self.call(405, httpMethod="DELETE")
         response = self.call(403, headers={"Origin":"https://evil.invalid"})
         self.assertNotIn("Access-Control-Allow-Origin", response["headers"])
         self.call(415, headers={"Origin":"https://pipinders.ru","Content-Type":"text/plain"})
         self.mail.assert_not_called()
+
+    def test_profile_lookup_and_application_fallback(self):
+        unknown = self.call(200, httpMethod="GET", queryStringParameters={"nickname": "TestPlayer"})
+        self.assertEqual(json.loads(unknown["body"]), {"status": "found"})
+        self.call(400, httpMethod="GET", queryStringParameters={"nickname": "https://invalid"})
+        self.lookup.return_value = "missing"
+        self.assertEqual(json.loads(self.call(422)["body"])["error"], "minecraft_not_found")
+        self.mail.assert_not_called()
+        self.lookup.return_value = "unavailable"
+        self.call(200)
+        self.assertTrue(self.mail.call_args.args[0]["review_nickname"])
 
     def test_validation(self):
         original = dict(self.data)
@@ -74,6 +104,17 @@ class HandlerTests(unittest.TestCase):
         self.assertNotIn("do not log token", log.getvalue())
         self.mail.assert_not_called()
 
+    def test_requires_valid_reply_address(self):
+        for value in (None, '', 'not-an-email', 'one@example.test,two@example.test',
+                      'one@example.test\r\nBcc: other@example.test', 'a..b@example.test'):
+            with self.subTest(value=value):
+                self.data["email"] = value
+                self.assertEqual(json.loads(self.call(400)["body"])["error"], "email")
+        self.data.pop("email")
+        self.call(400)
+        self.captcha.assert_not_called()
+        self.mail.assert_not_called()
+
     def test_missing_secret(self):
         del os.environ["SMTP_PASSWORD"]
         self.call(503)
@@ -89,7 +130,7 @@ class HandlerTests(unittest.TestCase):
 
 class MailTests(unittest.TestCase):
     def test_multipart_escape_and_palette(self):
-        data = {"nickname":"TestPlayer","contact":"<img src=x onerror=alert(1)>",
+        data = {"nickname":"TestPlayer","contact":"<img src=x onerror=alert(1)>","email":"player@example.test",
                 "about":"Первая строка\r\n<script>alert(1)</script>\n& < >"}
         message = BytesParser(policy=policy.default).parsebytes(index.build_message(data,"ABC123ABC123").as_bytes())
         self.assertEqual(message.get_content_type(),"multipart/alternative")
@@ -106,12 +147,16 @@ class MailTests(unittest.TestCase):
         self.assertIn("24.11.2026",plain)
         self.assertIn("24.11.2026",html)
         self.assertEqual(str(message["To"]),index.MAILBOX)
+        self.assertEqual(str(message["Reply-To"]),data["email"])
+        self.assertIn(data["email"],plain)
+        self.assertIn(data["email"],html)
 
     def test_smtp_tls_and_recipient(self):
         with patch.dict(os.environ, {"SMTP_PASSWORD":"fake"}), patch.object(index.smtplib,"SMTP_SSL") as smtp:
             conn = smtp.return_value.__enter__.return_value
             conn.send_message.return_value = {}
-            index.send_mail({"nickname":"TestPlayer","contact":"@demo","about":"Тестовый текст."},"TEST")
+            data = {"nickname":"TestPlayer","contact":"@demo","email":"player@example.test","about":"Тестовый текст."}
+            index.send_mail(data,"TEST")
             smtp.assert_called_once()
             self.assertEqual(smtp.call_args.args,("smtp.timeweb.ru",465))
             self.assertIsNotNone(smtp.call_args.kwargs["context"])
@@ -119,7 +164,7 @@ class MailTests(unittest.TestCase):
             conn.send_message.assert_called_once()
             conn.send_message.return_value = {index.MAILBOX:(550,b"rejected")}
             with self.assertRaises(RuntimeError):
-                index.send_mail({"nickname":"TestPlayer","contact":"@demo","about":"Тестовый текст."},"TEST")
+                index.send_mail(data,"TEST")
 
     def test_captcha_host_check(self):
         for result, expected in [({"status":"ok","host":"pipinders.ru"},True),

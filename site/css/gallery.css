@@ -18,6 +18,11 @@
 .gallery-hero small { display: block; margin-top: 6px; font-size: .73em; }
 .gallery-content { width: min(90%,1320px); margin: 0 auto; }
 .gallery-season { padding: 50px 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .gallery-reveal-pending:not(:focus-within) { opacity: 0; }
+  .gallery-reveal-enter { animation: gallery-lift .55s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes gallery-lift { from { opacity: 0; transform: translateY(12px); } }
+}
 .gallery-season-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .gallery-season-count { color: var(--muted); font: clamp(12px,1vw,17px) var(--pixel); }
 .gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 19px; margin-top: 28px; }

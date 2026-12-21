@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree
 
 from playwright.sync_api import sync_playwright, expect
@@ -63,6 +63,8 @@ def test_site(browser, base):
             elif url.hostname == "functions.yandexcloud.net":
                 if req.method == "OPTIONS":
                     route.fulfill(status=204, headers=CORS)
+                elif req.method == "GET" and parse_qs(url.query).get("nickname") == ["TestPlayer"]:
+                    route.fulfill(json={"status": "found"}, headers=CORS)
                 elif req.method == "POST":
                     posts.append(req.post_data_json)
                     route.fulfill(json={"ok": True, "id": "test-only"}, headers=CORS)
@@ -128,13 +130,20 @@ def test_site(browser, base):
         page.locator("#decision [data-cancel]").click()
         expect(picker).to_have_value("winter")
         expect(page.locator("#nickname")).to_have_value("TestPlayer")
+        expect(page.locator("#nickname-lookup")).to_have_attribute("data-state", "found")
         page.locator("#contact").fill("mock@example.invalid")
         page.locator("#about-player").fill("Local regression test only")
         page.locator("#rules-ok").check()
         page.locator("#privacy-ok").check()
         page.locator("#apply-submit").click()
+        expect(page.locator("#application-email")).to_be_focused()
+        expect(page.locator("#application-email-error")).to_be_visible()
+        assert not posts, "Application without email must not submit"
+        page.locator("#application-email").fill("reply@example.invalid")
+        page.locator("#apply-submit").click()
         expect(page.locator("#form-status")).to_contain_text("test-only")
         assert len(posts) == 1 and posts[0]["captchaToken"] == "mock-token"
+        assert posts[0]["email"] == "reply@example.invalid"
         assert posts[0]["nickname"] == "TestPlayer" and posts[0]["rules"] and posts[0]["privacy"]
 
         # A homepage reel deep link opens the original screenshot.

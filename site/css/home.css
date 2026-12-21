@@ -115,6 +115,11 @@ form { display: grid; gap: 20px; grid-template-columns: 100%; }
 .form-field input, textarea { width: 100%; min-width: 0; padding: 12px; background: #0e0e19; border: 2px solid #585a70; resize: vertical; font-size: 16px; }
 .form-field input::placeholder, textarea::placeholder { color: #a7a9be; }
 .form-field small, .privacy-note { font-size: 14px; color: var(--muted); }
+#application-form [aria-invalid="true"] { border-color: #ffada8; outline-offset: 3px; }
+#application-form input[type="checkbox"][aria-invalid="true"] { outline: 1px solid #ffada8; }
+#application-form .field-error, #nickname-lookup[data-state="missing"] { color: #ffada8; }
+#nickname-lookup[data-state="found"] { color: #96ffae; }
+#nickname-lookup:empty { display: none; }
 .field-meta { display: flex; justify-content: space-between; gap: 10px; }
 #about-count { white-space: nowrap; }
 .form-check { display: flex; gap: 12px; font-size: 15px; }

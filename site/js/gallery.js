@@ -12,6 +12,21 @@
   const stage = document.getElementById('gallery-lightbox-stage');
   if (!lightbox || !photo || !original || !counter || !seasonLabel || !prev || !next || !close || !stage) return;
 
+  const reveal = 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting) continue;
+        target.classList.replace('gallery-reveal-pending', 'gallery-reveal-enter');
+        reveal.unobserve(target);
+      }
+    }) : null;
+  function revealOnScroll(element) {
+    if (!reveal) return;
+    element.classList.add('gallery-reveal-pending');
+    reveal.observe(element);
+  }
+  document.querySelectorAll('.gallery-season-heading').forEach(revealOnScroll);
+
   const SEASONS = ['season-1', 'season-2'];
   const pictures = { 'season-1': [], 'season-2': [] };
   let activeSeason = SEASONS[0];
@@ -70,6 +85,7 @@
   function makeCard(item, season, index) {
     const button = document.createElement('button');
     button.className = 'gallery-card';
+    revealOnScroll(button);
     button.id = `${season}-photo-${index + 1}`;
     button.type = 'button';
     button.setAttribute('aria-label', `Открыть скриншот ${index + 1} — сезон ${season === 'season-1' ? '1' : '2'}`);

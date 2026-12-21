@@ -25,7 +25,7 @@ $('profileSeason').onchange = () => {
   $('titleDialog').close();
   $('content').hidden = true;
   details = null;
-  $('status').textContent = 'Загрузка…';
+  $('status').textContent = '';
   loadDetails();
 };
 const number = n => n.toLocaleString('ru-RU');
@@ -45,7 +45,7 @@ function operation(path, method, body) {
   if (path === '/v1/logout') return 'Выходим из профиля…';
   if (path === '/v1/me') return 'title' in body ? 'Сохраняем титул…' : 'Обновляем обложку…';
   if (path.startsWith('/demo/code')) return 'Получаем код…';
-  if (path.endsWith('/finish')) return 'Обрабатываем снимок…';
+  if (path.endsWith('/finish') || path.endsWith('/recover')) return 'Обрабатываем снимок…';
   if (path.endsWith('/start')) return 'Готовим загрузку…';
   if (path === '/v1/photos') return 'Загружаем снимок…';
   if (method !== 'GET') return 'Сохраняем изменения…';
@@ -63,7 +63,7 @@ function request(path, method = 'GET', body, signal) {
 
 async function send(path, method, body, signal) {
   const file = body instanceof File;
-  const timeout = AbortSignal.timeout(file ? 180000 : path.endsWith('/finish') ? 55000 : 30000);
+  const timeout = AbortSignal.timeout(file ? 180000 : /\/(finish|recover)$/.test(path) ? 55000 : 30000);
   const response = await fetch(api + path, {
     method, credentials: 'include', cache: 'no-store',
     headers: body && !file ? { 'Content-Type': 'application/json' } : {},
@@ -81,8 +81,10 @@ async function send(path, method, body, signal) {
       refresh(false, true);
     }
     if (response.status === 422 && Array.isArray(result?.detail)) throw Error('Проверь введённые данные.');
-    if (response.status === 413) throw Error(result?.detail || 'Слишком большой файл или запрос.');
-    throw Error(typeof result?.detail === 'string' ? result.detail : 'Не удалось выполнить запрос.');
+    const fallback = response.status === 413 ? 'Слишком большой файл или запрос.' : 'Не удалось выполнить запрос.';
+    const error = Error(typeof result?.detail === 'string' ? result.detail : fallback);
+    error.status = response.status;
+    throw error;
   }
   if (method !== 'GET' && path.startsWith('/v1/admin/')) invalidateProfiles();
   return result;
@@ -241,7 +243,7 @@ function renderDetails(previous) {
     $('quota').hidden = limit === null;
     $('quota').max = limit || 1;
     $('quota').value = used;
-    $('add').disabled = uploading || !details.canUpload;
+    syncUploadControls();
     $('uploadHint').textContent = details.canUpload ?
       'Снимки видны всем. До ' + details.fileMiB + ' МиБ на файл. Открой снимок, чтобы сделать его обложкой.' :
       'Загрузка скриншотов отключена.';
@@ -312,8 +314,10 @@ function prefetchLocalization() {
 }
 
 function cancelProfile() {
+  clearTimeout(profileRequest?.loader);
   profileRequest?.controller.abort();
   profileRequest = null;
+  $('profileLoading').hidden = true;
 }
 
 function invalidateProfiles(uid) {
@@ -373,7 +377,7 @@ function updateProfileSeasons() {
 
 function showDetails(data, fetchedAt = Date.now()) {
   lastDetails = fetchedAt;
-  if ($('status').textContent !== 'Ссылка скопирована') $('status').textContent = '';
+  $('status').textContent = '';
   if (data === details) return;
   const previous = details;
   details = data;
@@ -399,8 +403,11 @@ function loadDetails(revalidate = false) {
   const controller = new AbortController();
   const pending = {key, uid, controller};
   profileRequest = pending;
+  if (!details) pending.loader = setTimeout(() => {
+    if (profileRequest === pending && !details) $('profileLoading').hidden = false;
+  }, 180);
   const query = season == null ? '' : '?season=' + encodeURIComponent(season);
-  pending.promise = request('/v1/players/' + uid + query, 'GET', undefined, controller.signal).then(data => {
+  pending.promise = send('/v1/players/' + uid + query, 'GET', undefined, controller.signal).then(data => {
     if (profileRequest !== pending || selected !== uid) return;
     if (cached && JSON.stringify(cached.data) === JSON.stringify(data)) data = cached.data;
     const cacheKey = uid + ':' + data.season;
@@ -418,7 +425,11 @@ function loadDetails(revalidate = false) {
     $('videoGrid').replaceChildren(); $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
     $('status').textContent = error.message;
   }).finally(() => {
-    if (profileRequest === pending) profileRequest = null;
+    clearTimeout(pending.loader);
+    if (profileRequest === pending) {
+      profileRequest = null;
+      $('profileLoading').hidden = true;
+    }
   });
   return pending.promise;
 }
@@ -474,7 +485,8 @@ function route(force = false) {
     selected = match?.id;
     details = renderedAwards = null;
     $('content').hidden = true;
-    $('status').textContent = 'Загрузка…';
+    $('status').textContent = '';
+    $('shareFeedback').hidden = true;
     $('uploadStatus').textContent = '';
     selectTab('gallery');
     $('videoStatus').textContent = $('videoUrl').value = '';
@@ -586,12 +598,18 @@ $('search').oninput = roster;
 $('back').onclick = () => { location.hash = ''; };
 window.addEventListener('hashchange', () => route());
 mobile.addEventListener('change', () => route());
+let shareFeedbackTimer;
 $('share').onclick = async () => {
-  const link = location.origin + location.pathname + '#' + selected;
+  const uid = selected;
+  const link = location.origin + location.pathname + '#' + uid;
   try {
     await navigator.clipboard.writeText(link);
-    $('status').textContent = 'Ссылка скопирована';
-    setTimeout(() => { if ($('status').textContent === 'Ссылка скопирована') $('status').textContent = ''; }, 2500);
+    if (selected !== uid) return;
+    const message = $('shareFeedback');
+    clearTimeout(shareFeedbackTimer);
+    message.textContent = 'Скопировано';
+    message.hidden = false;
+    shareFeedbackTimer = setTimeout(() => { message.hidden = true; }, 2200);
   } catch { await PipindersUI.ask('Ссылка на профиль', 'Скопируй выделенную ссылку вручную.', '', { link }); }
 };
 
@@ -652,10 +670,61 @@ $('signout').onclick = async () => {
 };
 
 $('add').onclick = () => $('files').click();
+const uploadTickets = new Map();
+function uploadTicket(uid) {
+  if (uploadTickets.has(uid)) return uploadTickets.get(uid);
+  try { return sessionStorage.getItem('pipinders-upload:' + uid); }
+  catch { return null; }
+}
+
+function rememberUpload(uid, id) {
+  uploadTickets.set(uid, id);
+  try {
+    const key = 'pipinders-upload:' + uid;
+    if (id) sessionStorage.setItem(key, id);
+    else sessionStorage.removeItem(key);
+  } catch {}
+}
+
+function syncUploadControls() {
+  const pending = directUploads && selected === me && uploadTicket(me);
+  $('add').disabled = uploading || Boolean(pending) || !details?.canUpload;
+  $('recoverUpload').hidden = !pending;
+  $('recoverUpload').disabled = uploading;
+}
+
+async function finishUpload(uid, id, recover = false) {
+  try {
+    await request('/v1/upload/' + id + (recover ? '/recover' : '/finish'), 'POST', {});
+    rememberUpload(uid, null);
+    invalidateProfiles(uid);
+  } catch (error) {
+    if ([404, 410, 413, 422].includes(error.status)) rememberUpload(uid, null);
+    throw error;
+  }
+}
+
+$('recoverUpload').onclick = async () => {
+  const uid = me;
+  const ticket = uploadTicket(uid);
+  if (uid !== selected || !ticket || uploading) return;
+  uploading = true;
+  syncUploadControls();
+  try {
+    await finishUpload(uid, ticket, true);
+    if (selected === uid) $('uploadStatus').textContent = 'Загрузка восстановлена.';
+  } catch (error) {
+    if (selected === uid) $('uploadStatus').textContent = error.message;
+  } finally {
+    uploading = false;
+    if (selected === uid) { syncUploadControls(); loadDetails(); }
+  }
+};
+
 $('files').onchange = async () => {
   const files = [...$('files').files];
   $('files').value = '';
-  if (!files.length || uploading || !details || me !== selected) return;
+  if (!files.length || uploading || !details || me !== selected || directUploads && uploadTicket(me)) return;
   const uid = me;
   const {limit, used, fileMiB} = details;
   uploading = $('add').disabled = true;
@@ -669,6 +738,7 @@ $('files').onchange = async () => {
       $('uploadStatus').textContent = 'Загрузка ' + (count + 1) + ' из ' + files.length + '…';
       if (directUploads) {
         const ticket = await request('/v1/upload/start','POST',{size:file.size});
+        rememberUpload(uid, ticket.id);
         const target = new URL(ticket.url);
         if (target.protocol !== 'https:' || !(target.hostname === 'storage.yandexcloud.net' || target.hostname.endsWith('.storage.yandexcloud.net'))) throw Error('Неверный адрес хранилища.');
         const form = new FormData();
@@ -677,7 +747,7 @@ $('files').onchange = async () => {
         const uploaded = await PipindersUI.during('Загружаем снимок ' + (count + 1) + ' из ' + files.length + '…',
           () => fetch(target, {method:'POST',body:form,credentials:'omit',signal:AbortSignal.timeout(120000)}), 0);
         if (!uploaded.ok) throw Error('Ошибка передачи снимка в хранилище.');
-        await request('/v1/upload/'+ticket.id+'/finish','POST',{});
+        await finishUpload(uid, ticket.id);
       } else await request('/v1/photos', 'POST', file);
       invalidateProfiles(uid);
       remaining -= file.size;
@@ -687,8 +757,8 @@ $('files').onchange = async () => {
   } catch (error) {
     if (selected === uid) $('uploadStatus').textContent = 'Загружено ' + count + ' из ' + files.length + '. ' + error.message;
   } finally {
-    uploading = $('add').disabled = false;
-    if (selected === uid) loadDetails();
+    uploading = false;
+    if (selected === uid) { syncUploadControls(); loadDetails(); }
   }
 };
 

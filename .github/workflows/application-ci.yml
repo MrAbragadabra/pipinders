@@ -27,7 +27,7 @@ jobs:
           PYTHONPATH=cloud/applications python - <<'PY'
           from index import build_message
           from pathlib import Path
-          message = build_message({"nickname":"ExamplePlayer","contact":"@example_player","about":"Люблю строить большие города и исследовать мир.\nХочу играть с друзьями и развивать поселение."},"DEMO12345678")
+          message = build_message({"nickname":"ExamplePlayer","contact":"@example_player","email":"player@example.invalid","about":"Люблю строить большие города и исследовать мир.\nХочу играть с друзьями и развивать поселение."},"DEMO12345678")
           target = Path("dist/applications")
           (target/"mail-preview.html").write_text(message.get_body(("html",)).get_content(),encoding="utf-8")
           (target/"mail-preview.eml").write_bytes(message.as_bytes())

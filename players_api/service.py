@@ -261,9 +261,14 @@ class Directory:
             db.execute("DELETE FROM photos WHERE id=?", (key,))
 
     def cleanup(self):
-        with self.db() as db:
-            keys = db.execute("""SELECT id FROM photos WHERE state='deleting'
-                                 OR (state IN ('pending','processing') AND created<?)""", (time.time() - 3600,)).fetchall()
+        from .direct_upload import PENDING_TTL, PROCESSING_TTL
+        now = time.time()
+        cloud = getattr(self, "direct_uploads", False)
+        with self.db(True, skip_catalog=True) as db:
+            db.execute("""UPDATE photos SET state='deleting' WHERE
+                (state='pending' AND created<?) OR (state='processing' AND created<?)""",
+                (now - (PENDING_TTL if cloud else 3600), now - (PROCESSING_TTL if cloud else 3600)))
+            keys = db.execute("SELECT id FROM photos WHERE state='deleting'").fetchall()
         for row in keys:
             self.remove_objects(row[0])
 

@@ -11,6 +11,9 @@ from .media import encode
 
 MAX_UPLOAD = 100 * 1024**2
 TICKET_TTL = 120
+PENDING_TTL = TICKET_TTL + 60
+# The cloud handler is bounded by the container's 60-second execution timeout.
+PROCESSING_TTL = 300
 
 
 class Ticket(BaseModel):
@@ -38,8 +41,12 @@ def register(app, store, owner):
         with store.db(True) as db:
             social.allow_upload(db, uid)
             social.check_size(db, body.size)
+            now = time.time()
+            db.execute("""UPDATE photos SET state='deleting' WHERE owner=? AND
+                ((state='pending' AND created<?) OR (state='processing' AND created<?))""",
+                (uid, now - PENDING_TTL, now - PROCESSING_TTL))
             if db.execute("SELECT 1 FROM photos WHERE owner=? AND state IN ('pending','processing')", (uid,)).fetchone():
-                raise HTTPException(409, "Предыдущая загрузка ещё не завершена.")
+                raise HTTPException(409, "Предыдущая загрузка активна. Заверши её в исходной вкладке или повтори попытку через несколько минут.")
             limit = social.quota(db, uid)
             if limit is not None and store.used(db, uid) + body.size > limit:
                 raise HTTPException(413, "Не хватает места в галерее.")
@@ -52,6 +59,27 @@ def register(app, store, owner):
             raise HTTPException(503,"Хранилище недоступно.") from None
         return {"id":key,"url":form["url"],"fields":form["fields"],"expiresIn":TICKET_TTL}
 
+    @app.post("/v1/upload/{ticket}/recover")
+    def recover(ticket: UUID, uid=Depends(owner)):
+        key = str(ticket)
+        with store.db() as db:
+            social.visible(db, uid, uid)
+            row = db.execute("SELECT owner,state,created FROM photos WHERE id=?", (key,)).fetchone()
+            if not row or row["owner"] != uid:
+                raise HTTPException(404)
+            if row["state"] == "ready":
+                return {"id": key}
+        if row["state"] == "pending":
+            if time.time() - row["created"] > PENDING_TTL:
+                raise HTTPException(410, "Срок загрузки истёк. Выбери файл снова.")
+            try:
+                staged = store.storage.has_staging(key)
+            except Exception:
+                raise HTTPException(503, "Не удалось проверить временный файл.") from None
+            if not staged:
+                raise HTTPException(409, "Файл ещё не передан. Если вкладка закрыта, дождись окончания срока загрузки и выбери файл снова.")
+        return finish(ticket, uid=uid)
+
     @app.post("/v1/upload/{ticket}/finish")
     def finish(ticket: UUID, uid=Depends(owner)):
         key = str(ticket)
@@ -62,8 +90,10 @@ def register(app, store, owner):
                 raise HTTPException(404)
             if row["state"] == "ready":
                 return {"id":key}
-            if row["state"] != "pending" or time.time()-row["created"] > TICKET_TTL+60:
-                raise HTTPException(409,"Загрузка просрочена или уже обрабатывается.")
+            if row["state"] == "deleting" or row["state"] == "pending" and time.time()-row["created"] > PENDING_TTL:
+                raise HTTPException(410, "Срок загрузки истёк. Выбери файл снова.")
+            if row["state"] != "pending":
+                raise HTTPException(409, "Файл уже обрабатывается. Проверь результат позже.")
             reserved = row["size"]
             maximum = social.file_mib(db)
             db.execute("UPDATE photos SET state='processing',created=? WHERE id=?", (time.time(),key))
@@ -74,6 +104,8 @@ def register(app, store, owner):
             full, thumb = encode(raw)
             size = max(len(raw),len(full))
             with store.db(True) as db:
+                if not db.execute("SELECT 1 FROM photos WHERE id=? AND state='processing'", (key,)).fetchone():
+                    raise HTTPException(410, "Срок загрузки истёк.")
                 social.allow_upload(db, uid)
                 limit = social.quota(db, uid)
                 if limit is not None and store.used(db,uid)-reserved+size > limit:
@@ -88,7 +120,8 @@ def register(app, store, owner):
                 limit = social.quota(db,uid)
                 if limit is not None and store.used(db,uid)>limit:
                     raise HTTPException(413,"Квота изменилась.")
-                db.execute("UPDATE photos SET state='ready' WHERE id=? AND state='processing'",(key,))
+                if not db.execute("UPDATE photos SET state='ready' WHERE id=? AND state='processing'",(key,)).rowcount:
+                    raise HTTPException(410, "Срок загрузки истёк.")
         except HTTPException:
             discard_unfinished(store,key)
             raise

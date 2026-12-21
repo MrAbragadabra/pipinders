@@ -5,9 +5,14 @@ import os
 import re
 import smtplib
 import ssl
+import time
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.headerregistry import Address
 from html import escape
+from threading import Lock
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -17,6 +22,56 @@ HOSTS = {'pipinders.ru', 'www.pipinders.ru'}
 MAILBOX = 'apply@pipinders.ru'
 MAX_BODY = 16000
 CONSENT_REVISION = '24.11.2026'
+USERNAME = re.compile(r'[A-Za-z0-9_]{3,16}')
+EMAIL_LOCAL = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*")
+EMAIL_LABEL = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?')
+PROFILE_URL = 'https://api.minecraftservices.com/minecraft/profile/lookup/name/'
+lookup_lock = Lock()
+lookup_cache = OrderedDict()
+lookup_requests = deque()
+
+def valid_email(value):
+    if not 3 <= len(value) <= 254 or value.count('@') != 1:
+        return False
+    local, domain = value.split('@')
+    labels = domain.split('.')
+    return len(local) <= 64 and EMAIL_LOCAL.fullmatch(local) and len(labels) >= 2 and all(
+        EMAIL_LABEL.fullmatch(label) for label in labels)
+
+
+def minecraft_profile(nick, ip):
+    """Only accept definitive Minecraft responses, with a bounded per-instance budget."""
+    key = nick.lower()
+    now = time.monotonic()
+    with lookup_lock:
+        cached = lookup_cache.get(key)
+        if cached and cached[0] > now:
+            lookup_cache.move_to_end(key)
+            return cached[1]
+        while lookup_requests and lookup_requests[0][0] <= now - 60:
+            lookup_requests.popleft()
+        if len(lookup_requests) >= 30 or sum(source == ip for _, source in lookup_requests) >= 6:
+            return 'unavailable'
+        lookup_requests.append((now, ip))
+    try:
+        with urlopen(PROFILE_URL + key, timeout=3) as reply:
+            profile = json.loads(reply.read(4096))
+        if (not isinstance(profile, dict) or str(profile.get('name', '')).lower() != key
+                or not re.fullmatch(r'[0-9a-f]{32}', str(profile.get('id', '')))):
+            return 'unavailable'
+        status = 'found'
+    except HTTPError as exc:
+        if exc.code != 404:
+            return 'unavailable'
+        status = 'missing'
+    except (OSError, URLError, ValueError):
+        return 'unavailable'
+    with lookup_lock:
+        lookup_cache[key] = (time.monotonic() + (900 if status == 'found' else 120), status)
+        lookup_cache.move_to_end(key)
+        if len(lookup_cache) > 256:
+            lookup_cache.popitem(last=False)
+    return status
 
 
 def build_message(data, request_id):
@@ -26,16 +81,20 @@ def build_message(data, request_id):
         (data['nickname'], data['contact'], data['about'], request_id))
     # Preserve paragraphs without relying on white-space: pre-wrap in mail clients.
     about = about.replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br>')
+    manual = 'Проверка ника недоступна. Проверь аккаунт вручную.' if data.get('review_nickname') else ''
     message = EmailMessage()
     message['From'] = f'PIPINDERS <{MAILBOX}>'
     message['To'] = MAILBOX
+    message['Reply-To'] = Address(addr_spec=data['email'])
     message['Subject'] = f'PIPINDERS | заявка {data["nickname"]} | {request_id}'
     message.set_content(f'''Новая заявка на PIPINDERS
 Номер: {request_id}
 Поступила: {received}
 
 Ник Minecraft: {data['nickname']}
+{manual}
 Контакт: {data['contact']}
+Электронная почта: {data['email']}
 
 О себе:
 {data['about']}
@@ -78,8 +137,10 @@ def build_message(data, request_id):
   </td></tr>
   <tr><td style="padding:20px 0 8px;color:#ffc446;font:bold 13px/1.5 'Courier New',monospace;letter-spacing:1px;">01 / КОНТАКТ</td></tr>
   <tr><td bgcolor="#11121b" style="background-color:#11121b;border-left:3px solid #ffc446;padding:14px 15px;color:#fffaf0;overflow-wrap:anywhere;word-break:break-word;">{contact}</td></tr>
+  <tr><td style="padding:8px 15px;color:#fffaf0;overflow-wrap:anywhere;">Электронная почта: {escape(data['email'])}</td></tr>
   <tr><td style="padding:20px 0 8px;color:#ffc446;font:bold 13px/1.5 'Courier New',monospace;letter-spacing:1px;">02 / О СЕБЕ</td></tr>
   <tr><td bgcolor="#11121b" style="background-color:#11121b;border-left:3px solid #ffc446;padding:14px 15px;color:#fffaf0;line-height:1.6;overflow-wrap:anywhere;word-break:break-word;">{about}</td></tr>
+  {f'<tr><td>{manual}</td></tr>' if manual else ''}
   <tr><td style="padding:20px 0 8px;color:#ffc446;font:bold 13px/1.5 'Courier New',monospace;letter-spacing:1px;">03 / ПОДТВЕРЖДЕНИЯ</td></tr>
   <tr><td bgcolor="#242634" style="background-color:#242634;border:1px solid #414356;padding:13px 15px;font-size:14px;color:#fffaf0;">
     <p style="margin:0 0 8px;"><strong style="color:#9fe0a4;">[ OK ]</strong> Правила сервера приняты</p>
@@ -141,7 +202,7 @@ def handler(event, context):
     headers = {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
                'X-Content-Type-Options': 'nosniff', 'Vary': 'Origin'}
     if origin in ORIGINS:
-        headers.update({'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        headers.update({'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
                         'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600'})
     def response(code, payload=None):
         return {'statusCode': code, 'headers': headers, 'isBase64Encoded': False,
@@ -153,6 +214,12 @@ def handler(event, context):
     method = event.get('httpMethod')
     if method == 'OPTIONS':
         return response(204)
+    ip = ((event.get('requestContext') or {}).get('identity') or {}).get('sourceIp', '')
+    if method == 'GET':
+        nick = (event.get('queryStringParameters') or {}).get('nickname')
+        if not isinstance(nick, str) or not USERNAME.fullmatch(nick):
+            return error(400, 'validation')
+        return response(200, {'status': minecraft_profile(nick, ip)})
     if method != 'POST':
         return error(405, 'method')
     if incoming.get('content-type', '').split(';')[0].strip().lower() != 'application/json':
@@ -169,10 +236,14 @@ def handler(event, context):
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError()
+        address = data.get('email')
+        if not isinstance(address, str) or not valid_email(address.strip(' ')):
+            return error(400, 'email')
+        address = address.strip(' ')
         if any(not isinstance(data.get(k), str) for k in ('nickname', 'contact', 'about', 'website', 'captchaToken')):
             raise ValueError()
         nick, contact, about = (data[k].strip() for k in ('nickname', 'contact', 'about'))
-        if not re.fullmatch(r'[A-Za-z0-9_]{3,16}', nick) or not 3 <= len(contact) <= 160 or not 10 <= len(about) <= 1000:
+        if not USERNAME.fullmatch(nick) or not 3 <= len(contact) <= 160 or not 10 <= len(about) <= 1000:
             raise ValueError()
         if any(ord(c) < 32 for c in contact) or any(ord(c) < 32 and c not in '\n\r\t' for c in about):
             raise ValueError()
@@ -189,15 +260,20 @@ def handler(event, context):
     if not os.getenv('SMTP_PASSWORD') or not os.getenv('SMARTCAPTCHA_SERVER_KEY'):
         return error(503, 'configuration')
     try:
-        ip = ((event.get('requestContext') or {}).get('identity') or {}).get('sourceIp', '')
         if not verify_captcha(token, ip):
             return error(403, 'captcha')
     except Exception as exc:
         print('Captcha failure: ' + type(exc).__name__, flush=True)
         return error(503, 'captcha_unavailable')
     request_id = uuid4().hex[:12].upper()
+    lookup = minecraft_profile(nick, ip)
+    if lookup == 'missing':
+        return error(422, 'minecraft_not_found')
+    application = {'nickname': nick, 'contact': contact, 'email': address, 'about': about}
+    if lookup == 'unavailable':
+        application['review_nickname'] = True
     try:
-        send_mail({'nickname': nick, 'contact': contact, 'about': about}, request_id)
+        send_mail(application, request_id)
     except Exception as exc:
         # Do not log credentials, applicant data, CAPTCHA tokens or SMTP response.
         print('SMTP failure: ' + type(exc).__name__, flush=True)
