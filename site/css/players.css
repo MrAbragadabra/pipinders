@@ -4,7 +4,7 @@
   --quiet: #b7bbd1;
   --grass: #96e69a;
 }
-main { min-height: 85vh; padding-bottom: 84px; background: linear-gradient(#1a1d2b, var(--night) 66%); }
+main { min-height: 85vh; padding-bottom: 84px; background: linear-gradient(#1a1d2b, var(--night) 66vh); }
 .container { width: min(1160px,92%); margin: auto; }
 .mast {
   background: linear-gradient(90deg,#090b1ad6, #0d14254f 58%,#07082066), var(--world) 55% 52% / cover;
