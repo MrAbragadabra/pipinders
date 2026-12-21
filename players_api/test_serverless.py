@@ -168,7 +168,19 @@ class CloudContract(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/upload/"+key+"/finish",json={}).status_code,422)
         self.assertEqual(self.client.get("/v1/photos/"+key,follow_redirects=False).status_code,404)
         self.assertNotIn(key,self.storage.staging)
-        self.assertEqual(self.client.post("/v1/upload/start",json={"size":17*1024**2}).status_code,422)
+        self.assertEqual(self.client.post("/v1/upload/start",json={"size":10*1024**2+1}).status_code,413)
+        self.client.post("/v1/upload/start",json={"size":10*1024**2}).raise_for_status()
+
+    def test_media_restart(self):
+        with self.store.db(True) as db:
+            db.execute("INSERT INTO media_limits VALUES(1,2)")
+        self.client.post("/v1/videos",json={"url":"https://youtube.com/watch?v=abcdefghijk"}).raise_for_status()
+        reopened = YdbDirectory(self.backend,self.storage)
+        with reopened.db() as db:
+            self.assertEqual(service.social.file_mib(db), 2)
+            self.assertEqual(db.execute("SELECT video_id FROM videos").fetchone()[0], "abcdefghijk")
+        self.assertEqual(self.client.post("/v1/upload/start",json={"size":2097153}).status_code,413)
+        self.assertEqual(self.client.get("/v1/players/"+self.uid).json()["videos"], ["abcdefghijk"])
 
     def test_conflicting_writers(self):
         second=YdbDirectory(self.backend,self.storage)

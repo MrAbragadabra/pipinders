@@ -1,4 +1,4 @@
-import { awardsView, community } from './social.js?v=3';
+import { awardsView, community } from './social.js?v=4';
 import { localizationReady } from './achievement-localization.js?v=1';
 import { head } from './heads.js';
 
@@ -26,12 +26,12 @@ const element = (tag, text, cls = '') => {
 };
 
 function operation(path, method, body) {
-  if (method === 'DELETE') return administrator ? 'Переносим снимок в карантин…' : 'Удаляем снимок…';
+  if (path.startsWith('/v1/videos')) return method === 'DELETE' ? 'Убираем видео…' : 'Добавляем видео…';
+  if (method === 'DELETE') return 'Удаляем снимок…';
   if (path === '/v1/login') return 'Проверяем код…';
   if (path === '/v1/logout') return 'Выходим из профиля…';
   if (path === '/v1/me') return 'title' in body ? 'Сохраняем титул…' : 'Обновляем обложку…';
   if (path.startsWith('/demo/code')) return 'Получаем код…';
-  if (path.endsWith('/restore')) return 'Возвращаем снимок…';
   if (path.endsWith('/finish')) return 'Обрабатываем снимок…';
   if (path.endsWith('/start')) return 'Готовим загрузку…';
   if (path === '/v1/photos') return 'Загружаем снимок…';
@@ -126,16 +126,66 @@ function identity() {
   document.title = p.name + ' · Игроки | PIPINDERS';
 }
 
-function selectTab(awards) {
-  $('galleryTab').setAttribute('aria-pressed', !awards);
-  $('awardsTab').setAttribute('aria-pressed', awards);
-  $('achievements').hidden = !awards;
-  $('gallery').hidden = awards;
+const tabs = {gallery: 'gallery', videos: 'videos', awards: 'achievements'};
+function selectTab(name) {
+  for (const [tab, panel] of Object.entries(tabs)) {
+    $(tab + 'Tab').setAttribute('aria-pressed', tab === name);
+    $(panel).hidden = tab !== name;
+  }
 }
-$('awardsTab').onclick = () => selectTab(true);
-$('galleryTab').onclick = () => selectTab(false);
+for (const tab of Object.keys(tabs)) $(tab + 'Tab').onclick = () => selectTab(tab);
+
+async function changeVideo(id) {
+  const uid = selected;
+  const url = $('videoUrl').value.trim();
+  if (id && !await PipindersUI.ask('Убрать видео из профиля?',
+    'Ссылка исчезнет из профиля. Ролик останется на YouTube.', 'Убрать', { danger: true })) return;
+  if (selected !== uid || $('videos').inert) return;
+  $('videos').inert = true;
+  $('videoStatus').textContent = '';
+  try {
+    if (id) await request('/v1/videos/' + uid + '/' + id, 'DELETE');
+    else await request('/v1/videos', 'POST', {url});
+    if (selected === uid) {
+      if (!id) $('videoUrl').value = '';
+      await loadDetails();
+    }
+  } catch (error) {
+    if (selected === uid) $('videoStatus').textContent = error.message;
+  } finally { $('videos').inert = false; }
+}
+$('addVideo').onclick = () => changeVideo();
+$('videoUrl').onkeydown = event => { if (event.key === 'Enter') changeVideo(); };
+
+function renderVideos() {
+  const ids = details.videos || [];
+  $('videosTab').querySelector('span').textContent = ids.length;
+  $('videoEditor').hidden = !(details.canEdit && details.canUpload);
+  const cards = ids.map((id, i) => {
+    const card = element('div', '', 'videoCard');
+    const link = element('a', '');
+    link.href = 'https://www.youtube.com/watch?v=' + id;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const preview = new Image();
+    preview.alt = 'Смотреть видео ' + (i + 1) + ' на YouTube';
+    preview.loading = 'lazy';
+    preview.referrerPolicy = 'no-referrer';
+    preview.src = 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
+    link.append(preview);
+    card.append(link);
+    if (me === selected || administrator) {
+      const remove = element('button', 'Убрать');
+      remove.onclick = () => changeVideo(id);
+      card.append(remove);
+    }
+    return card;
+  });
+  $('videoGrid').replaceChildren(...cards.length ? cards : [element('p', 'Видео пока нет.')]);
+}
 
 function renderDetails(previous, localization) {
+  renderVideos();
   const { stats: s, photos, achievements, used, limit } = details;
   $('seasonStatus').textContent = details.participated ? '' : 'Нет прогресса в этом сезоне';
   const min = Math.floor(s.ticks / 1200);
@@ -169,7 +219,7 @@ function renderDetails(previous, localization) {
     $('quota').value = used;
     $('add').disabled = uploading || !details.canUpload;
     $('uploadHint').textContent = details.canUpload ?
-      'Снимки видны всем. До ' + (directUploads ? '16 МиБ' : '100 МБ') + ' на файл. Открой снимок, чтобы сделать его обложкой.' :
+      'Снимки видны всем. До ' + details.fileMiB + ' МиБ на файл. Открой снимок, чтобы сделать его обложкой.' :
       'Загрузка скриншотов отключена.';
   }
   if (JSON.stringify(previous?.photos) !== JSON.stringify(photos)) {
@@ -223,7 +273,7 @@ async function loadDetails() {
       details = null;
       $('viewer').close();
       $('content').hidden = $('customize').hidden = $('cover').hidden = $('titleText').hidden = true;
-      $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
+      $('videoGrid').replaceChildren(); $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
       $('status').textContent = error.message;
     }
   }
@@ -256,7 +306,7 @@ function route(force = false) {
     if (unavailable) {
       $('roster').replaceChildren();
       $('ranking').replaceChildren();
-      $('photos').replaceChildren();
+      $('videoGrid').replaceChildren(); $('photos').replaceChildren();
       $('awards').replaceChildren();
       $('cover').removeAttribute('src');
     }
@@ -272,7 +322,7 @@ function route(force = false) {
     $('category').value = $('findAward').value = '';
     $('titleDialog').close();
     $('titleText').textContent = '';
-    $('photos').replaceChildren();
+    $('videoGrid').replaceChildren(); $('photos').replaceChildren();
     $('awards').replaceChildren();
     $('viewer').close();
     selected = match?.id;
@@ -280,7 +330,8 @@ function route(force = false) {
     $('content').hidden = true;
     $('status').textContent = 'Загрузка…';
     $('uploadStatus').textContent = '';
-    selectTab(false);
+    selectTab('gallery');
+    $('videoStatus').textContent = $('videoUrl').value = '';
   }
   $('profile').hidden = !selected;
   $('empty').hidden = !!selected || (!id && mobile.matches);
@@ -341,7 +392,7 @@ async function refresh(background = false) {
     pages.reset();
     $('panel').hidden = $('panelLink').hidden = $('profile').hidden = $('content').hidden = true;
     $('rating').hidden = true; $('ranking').replaceChildren(); $('viewer').close();
-    $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
+    $('videoGrid').replaceChildren(); $('photos').replaceChildren(); $('awards').replaceChildren(); $('cover').removeAttribute('src');
     $('signin').disabled = true; $('signout').hidden = true;
     $('profiles').hidden = false;
     filter(false);
@@ -419,7 +470,7 @@ $('files').onchange = async () => {
     let remaining = (details.limit ?? Infinity) - details.used;
     for (const file of files) {
       if (uid !== me || selected !== uid) break;
-      if (file.size > (directUploads ? 16777216 : 104857600)) throw Error('Один файл должен быть не больше ' + (directUploads ? 16 : 100) + ' МиБ.');
+      if (file.size > details.fileMiB * 1048576) throw Error('Один файл должен быть не больше ' + details.fileMiB + ' МиБ.');
       if (file.size > remaining) throw Error('Не хватает места в галерее.');
       $('uploadStatus').textContent = 'Загрузка ' + (count + 1) + ' из ' + files.length + '…';
       if (directUploads) {
@@ -452,7 +503,7 @@ function showPhoto(delta = 0) {
   index = (index + delta + list.length) % list.length;
   PipindersUI.showImage($('image'), api + '/v1/photos/' + list[index].id);
   $('counter').textContent = (index + 1) + ' / ' + list.length;
-  $('remove').textContent = administrator ? 'В карантин' : 'Удалить снимок';
+  $('remove').textContent = 'Удалить снимок';
   $('remove').hidden = me !== selected && !administrator;
   $('pin').hidden = !details.canEdit;
   $('pin').textContent = list[index].id === details.cover ? 'Снять обложку' : 'На обложку';
@@ -468,19 +519,15 @@ $('viewer').onkeydown = event => {
 bindGallerySwipe($('stage'), showPhoto);
 $('remove').onclick = async () => {
   const photo = details.photos[index].id;
-  const quarantine = administrator;
-  const accepted = await PipindersUI.ask(
-    quarantine ? 'Скрыть снимок?' : 'Удалить снимок?',
-    quarantine ? 'Снимок исчезнет из галереи. Его можно вернуть из карантина в разделе управления.'
-      : 'Снимок исчезнет из галереи. Восстановить его не получится.',
-    quarantine ? 'В карантин' : 'Удалить', { danger: true });
+  const accepted = await PipindersUI.ask('Удалить снимок?',
+    'Снимок удалится навсегда. Восстановить его не получится.', 'Удалить навсегда', { danger: true });
   if (!accepted || !$('viewer').open || details?.photos[index]?.id !== photo) return;
   $('pin').disabled = true;
   $('remove').disabled = true;
   try {
-    await request('/v1/photos/' + photo, 'DELETE');
+    await request('/v1/photos/' + photo + '?permanent=true', 'DELETE');
     $('viewer').close();
-    $('uploadStatus').textContent = quarantine ? 'Снимок в карантине.' : 'Снимок удалён.';
+    $('uploadStatus').textContent = 'Снимок удалён.';
     loadDetails();
   } catch (error) { $('photoStatus').textContent = error.message; }
   finally { $('pin').disabled = $('remove').disabled = false; }
@@ -503,4 +550,3 @@ document.querySelectorAll('.close').forEach(button => button.onclick = () => but
 refresh();
 setInterval(() => { if (!document.hidden) refresh(true); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
-

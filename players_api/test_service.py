@@ -173,7 +173,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(self.api.post("/v1/me", json={"title": "<script>"}).status_code, 422)
         url = "/v1/players/" + self.a["id"]
         self.assertEqual(other.get(url).json()["cover"], key)
-        admin.delete("/v1/photos/" + key).raise_for_status()
+        admin.delete("/v1/photos/" + key + "?permanent=true").raise_for_status()
         self.assertIsNone(other.get(url).json()["cover"])
         self.assertEqual(other.get(url).json()["title"], "Гроза криперов")
         self.assertEqual(admin.get("/v1/admin").json()["events"][0]["subject"], self.a["id"])
@@ -328,30 +328,55 @@ class Profiles(unittest.TestCase):
         self.assertEqual(admin.post("/v1/admin/members/" + self.admins()[0]["id"],
                                    json={"quota_bytes": 0}).status_code, 409)
 
-    def test_quarantine_restoration_and_quota(self):
+    def test_admin_permanent_delete(self):
         admin, guest = self.client(), self.client()
         self.login(admin, self.admins()[0])
         self.login(self.api, self.a)
         photo = self.api.post("/v1/photos", content=self.raw).json()["id"]
         path = "/v1/photos/" + photo
         self.api.post("/v1/me", json={"cover": photo}).raise_for_status()
-        admin.delete(path).raise_for_status()
+        self.assertEqual(admin.delete(path).status_code, 409)
+        admin.delete(path + "?permanent=true").raise_for_status()
         self.assertEqual(guest.get(path).status_code, 404)
         self.assertEqual(self.api.get(path).status_code, 404)
-        admin.get(path).raise_for_status()
-        self.assertEqual(len(list(self.store.storage.path.iterdir())), 2)
-        self.assertEqual(self.api.get("/v1/players/" + self.a["id"]).json()["used"], 0)
-        self.assertEqual(admin.get("/v1/admin/photos?quarantined=true").json()["photos"][0]["id"], photo)
-        restore = "/v1/admin/photos/" + photo + "/restore"
-        self.assertEqual(self.api.post(restore, json={}).status_code, 403)
-        member = "/v1/admin/members/" + self.a["id"]
-        admin.post(member, json={"quota_bytes": 0}).raise_for_status()
-        self.assertEqual(admin.post(restore, json={}).status_code, 409)
-        admin.post(member, json={"quota_bytes": None}).raise_for_status()
-        admin.post(restore, json={}).raise_for_status()
-        guest.get(path).raise_for_status()
-        self.assertIsNone(self.api.get("/v1/players/" + self.a["id"]).json()["cover"])
-        self.assertEqual(admin.post(restore, json={}).status_code, 404)
+        self.assertEqual(admin.get(path).status_code, 404)
+        self.assertFalse(list(self.store.storage.path.iterdir()))
+        profile = self.api.get("/v1/players/" + self.a["id"]).json()
+        self.assertEqual(profile["used"], 0)
+        self.assertIsNone(profile["cover"])
+        self.assertEqual(admin.post("/v1/admin/photos/" + photo + "/restore", json={}).status_code, 404)
+
+    def test_file_limit(self):
+        admin = self.client()
+        self.login(admin, self.admins()[0])
+        self.login(self.api, self.a)
+        self.assertEqual(admin.get("/v1/admin").json()["settings"]["file_mib"], 10)
+        for invalid in [0, 101, 2.5]:
+            self.assertEqual(admin.post("/v1/admin/settings", json={"file_mib":invalid}).status_code, 422)
+        admin.post("/v1/admin/settings", json={"file_mib":1}).raise_for_status()
+        raw = self.raw.ljust(1024**2, b"x")
+        self.api.post("/v1/photos", content=raw).raise_for_status()
+        self.assertEqual(admin.post("/v1/photos", content=raw+b"x").status_code, 413)
+
+    def test_video_permissions(self):
+        self.login(self.api, self.a)
+        other, admin = self.client(), self.client()
+        self.login(other, self.b)
+        self.login(admin, self.admins()[0])
+        video = "abcdefgh_-1"
+        url = "https://youtu.be/" + video + "?t=12"
+        for bad in ["https://youtube.com.bad/watch?v=" + video, "javascript:alert(1)", "https://youtu.be/list"]:
+            self.assertEqual(self.api.post("/v1/videos", json={"url":bad}).status_code, 422)
+        self.api.post("/v1/videos", json={"url":url}).raise_for_status()
+        duplicate = "https://www.youtube.com/shorts/" + video
+        self.assertEqual(self.api.post("/v1/videos", json={"url":duplicate}).status_code, 409)
+        path = "/v1/videos/" + self.a["id"] + "/" + video
+        self.assertEqual(other.delete(path).status_code, 403)
+        admin.delete(path).raise_for_status()
+        self.api.post("/v1/videos", json={"url":url}).raise_for_status()
+        self.api.delete(path).raise_for_status()
+        admin.post("/v1/admin/settings", json={"uploads":False}).raise_for_status()
+        self.assertEqual(self.api.post("/v1/videos", json={"url":url}).status_code, 403)
 
     def test_schema_restart_preserves_existing_data(self):
         self.login(self.api, self.a)
@@ -368,7 +393,8 @@ class Profiles(unittest.TestCase):
         admin = self.client()
         self.login(admin, self.admins()[0])
         photo = self.api.post("/v1/photos", content=self.raw).json()["id"]
-        admin.delete("/v1/photos/" + photo).raise_for_status()
+        with self.store.db(True) as db:
+            db.execute("UPDATE photos SET state='quarantined' WHERE id=?", (photo,))
         self.store.cleanup()
         self.assertTrue(self.store.storage.get(photo))
         with self.store.db() as db:

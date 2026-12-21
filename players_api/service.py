@@ -221,6 +221,7 @@ class Directory:
         key = str(uuid4())
         # Reserve bytes before network I/O, even across workers and simultaneous uploads.
         with self.db(True) as db:
+            social.check_size(db, len(raw))
             social.allow_upload(db, owner)
             limit = social.quota(db, owner)
             if limit is not None and self.used(db, owner) + size > limit:
@@ -231,6 +232,7 @@ class Directory:
             self.storage.put(key, full)
             self.storage.put(key + "-thumb", thumb)
             with self.db(True) as db:
+                social.check_size(db, len(raw))
                 social.allow_upload(db, owner)
                 limit = social.quota(db, owner)
                 if limit is not None and self.used(db, owner) > limit:
@@ -449,11 +451,13 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
                         title=row["title"], cover=row["cover"], season=selected_season,
                         participated=row["stats"] is not None,
                         **social.achievements(db, row["awards"], store.rarity, selected_season))
+            data["videos"] = [v[0] for v in db.execute(
+                "SELECT video_id FROM videos WHERE owner=? ORDER BY created DESC", (key,))]
             data["photos"] = [dict(p) for p in db.execute(
                 "SELECT id,created FROM photos WHERE owner=? AND state='ready' ORDER BY created DESC", (key,))]
             if key == me:
                 flags = social.settings(db)
-                data.update(used=store.used(db, key), limit=social.quota(db, key),
+                data.update(fileMiB=flags["file_mib"], used=store.used(db, key), limit=social.quota(db, key),
                             canEdit=flags["social"] and not row["locked"],
                             canUpload=flags["social"] and flags["uploads"] and not row["blocked"])
             return data
@@ -464,6 +468,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
             raise HTTPException(405, 'Используйте прямую загрузку.')
         with store.db() as db:
             social.allow_upload(db, uid)
+            maximum = social.check_size(db, int(request.headers["content-length"]))
             limit = social.quota(db, uid)
             if limit is not None and store.used(db, uid) + int(request.headers["content-length"]) > limit:
                 raise HTTPException(413, "Не хватает места в галерее.")
@@ -472,8 +477,8 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
         async with upload_slots:
             data = bytearray()
             async for chunk in request.stream():
-                if len(data) + len(chunk) > QUOTA:
-                    raise HTTPException(413, "Снимок больше 100 МБ.")
+                if len(data) + len(chunk) > maximum:
+                    raise HTTPException(413, "Превышен лимит размера снимка.")
                 data.extend(chunk)
             return await run_in_threadpool(store.upload, uid, data)
 
@@ -482,7 +487,7 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
         key = str(photo)
         with store.db() as db:
             row = db.execute("SELECT owner,state FROM photos WHERE id=?", (key,)).fetchone()
-            if not row or (row["state"] != "ready" and not (row["state"] == "quarantined" and me in ADMINS)):
+            if not row or row["state"] != "ready":
                 raise HTTPException(404)
             social.visible(db, me, row["owner"])
         object_key = key + ("-thumb" if thumb else "")
@@ -492,7 +497,10 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
         return Response(store.storage.get(object_key), media_type="image/webp")
 
     @app.delete("/v1/photos/{photo}")
-    def delete(photo: UUID, uid=Depends(owner)):
+    def delete(photo: UUID, permanent: bool = False, uid=Depends(owner)):
+        # Old admin tabs promised quarantine and must never trigger permanent deletion.
+        if uid in ADMINS and not permanent:
+            raise HTTPException(409, "Обнови страницу и подтверди удаление навсегда.")
         key = str(photo)
         with store.db(True) as db:
             social.visible(db, uid, uid)
@@ -500,14 +508,11 @@ def create(directory, origin, secret, *, demo=False, metrics_token=None, cloud=F
             if not row or (uid != row["owner"] and uid not in ADMINS):
                 raise HTTPException(404, "Снимок не найден.")
             if uid in ADMINS:
-                db.execute("UPDATE photos SET state='quarantined',quarantined_at=? WHERE id=?", (time.time(), key))
-                social.audit(db, uid, "Снимок в карантине " + key[:8], row["owner"])
-            else:
-                db.execute("UPDATE photos SET state='deleting' WHERE id=?", (key,))
+                social.audit(db, uid, "Удалён снимок " + key[:8], row["owner"])
+            db.execute("UPDATE photos SET state='deleting' WHERE id=?", (key,))
             db.execute("UPDATE members SET cover=NULL WHERE cover=?", (key,))
-        if uid not in ADMINS:
-            store.remove_objects(key)
-        return {"ok": True, "quarantined": uid in ADMINS}
+        store.remove_objects(key)
+        return {"ok": True}
 
     return app
 

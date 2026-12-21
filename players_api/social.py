@@ -1,5 +1,7 @@
 """Profile customization, moderation and server-wide statistics."""
 import json
+import re
+from urllib.parse import parse_qs, urlsplit
 from threading import Lock
 import time
 from time import monotonic
@@ -20,6 +22,9 @@ CREATE TRIGGER IF NOT EXISTS first_awards AFTER INSERT ON players WHEN NEW.award
 BEGIN UPDATE award_revision SET value=value+1; END;
 CREATE TRIGGER IF NOT EXISTS changed_awards AFTER UPDATE OF awards ON players
 WHEN NEW.awards IS NOT OLD.awards BEGIN UPDATE award_revision SET value=value+1; END;
+CREATE TABLE IF NOT EXISTS media_limits(id INTEGER PRIMARY KEY CHECK(id=1), file_mib INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS videos(
+    owner TEXT NOT NULL, video_id TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(owner,video_id));
 CREATE TABLE IF NOT EXISTS settings(
     id INTEGER PRIMARY KEY CHECK(id=1), social INTEGER NOT NULL, uploads INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS members(
@@ -53,12 +58,53 @@ class Switches(BaseModel):
     model_config = ConfigDict(extra="forbid")
     social: StrictBool = True
     uploads: StrictBool = True
+    file_mib: StrictInt = Field(default=10, ge=1, le=100)
     default_quota_bytes: StrictInt = Field(default=104857600, ge=0, le=10737418240)
+
+
+class Video(BaseModel):
+    url: str = Field(max_length=2048)
+
+
+def youtube_id(url):
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.netloc.lower()
+        path = parts.path.strip("/").split("/")
+        if parts.scheme in ("https", "http"):
+            if host in ("youtu.be", "www.youtu.be") and len(path) == 1:
+                key = path[0]
+            elif host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"):
+                if path == ["watch"]:
+                    key = parse_qs(parts.query).get("v", [""])[0]
+                elif len(path) == 2 and path[0] in ("shorts", "live", "embed"):
+                    key = path[1]
+                else:
+                    key = ""
+            else:
+                key = ""
+            if re.fullmatch(r"[a-zA-Z0-9_-]{11}", key):
+                return key
+    except ValueError:
+        pass
+    raise HTTPException(422, "Вставь ссылку на видео YouTube.")
+
+
+def file_mib(db):
+    row = db.execute("SELECT file_mib FROM media_limits WHERE id=1").fetchone()
+    return row[0] if row else 10
+
+
+def check_size(db, size):
+    limit = file_mib(db)
+    if size > limit * 1024**2:
+        raise HTTPException(413, f"Максимальный размер снимка — {limit} МиБ.")
+    return limit * 1024**2
 
 
 def settings(db):
     row = db.execute("SELECT social,uploads,default_quota_bytes FROM settings WHERE id=1").fetchone()
-    return dict(social=bool(row[0]), uploads=bool(row[1]), default_quota_bytes=row[2])
+    return dict(social=bool(row[0]), uploads=bool(row[1]), default_quota_bytes=row[2], file_mib=file_mib(db))
 
 
 def quota(db, uid):
@@ -227,6 +273,30 @@ def register(app, store, viewer, owner):
                                     updatedAt=updated, season=selected))
             return entries
 
+    @app.post("/v1/videos")
+    def add_video(body: Video, uid=Depends(owner)):
+        key = youtube_id(body.url)
+        with store.db(True) as db:
+            allow_upload(db, uid)
+            if db.execute("SELECT 1 FROM members WHERE id=? AND locked", (uid,)).fetchone():
+                raise HTTPException(403, "Редактирование профиля отключено.")
+            if not db.execute("INSERT OR IGNORE INTO videos VALUES(?,?,?)", (uid, key, time.time())).rowcount:
+                raise HTTPException(409, "Это видео уже в профиле.")
+        return {"id": key}
+
+    @app.delete("/v1/videos/{player}/{video}")
+    def delete_video(player: UUID, video: str, uid=Depends(owner)):
+        target = str(player)
+        with store.db(True) as db:
+            visible(db, uid, target)
+            if uid != target and uid not in ADMINS:
+                raise HTTPException(403)
+            if not db.execute("DELETE FROM videos WHERE owner=? AND video_id=?", (target, video)).rowcount:
+                raise HTTPException(404, "Видео не найдено.")
+            if uid in ADMINS:
+                audit(db, uid, "Удалена ссылка YouTube " + video, target)
+        return {"ok": True}
+
     @app.get("/v1/admin")
     def panel(uid=Depends(admin)):
         with store.db() as db:
@@ -239,18 +309,17 @@ def register(app, store, viewer, owner):
                            FROM moderation ORDER BY seq DESC LIMIT 50""")]
             storage = dict(db.execute("""SELECT COALESCE(SUM(stored_bytes),0) AS known_bytes,
                 COUNT(CASE WHEN stored_bytes IS NULL THEN 1 END) AS unknown_objects,
-                COUNT(CASE WHEN state='quarantined' THEN 1 END) AS quarantined,
                 COUNT(CASE WHEN state='pending' THEN 1 END) AS pending FROM photos""").fetchone())
             return dict(settings=settings(db), members=members, events=events, storage=storage)
 
     @app.get("/v1/admin/photos")
     def feed(player: UUID | None = None, offset: int = Query(0, ge=0),
-             quarantined: bool = False, uid=Depends(admin)):
+             uid=Depends(admin)):
         with store.db() as db:
             key = str(player) if player else None
-            rows = db.execute("""SELECT id, owner, size, created, state, quarantined_at FROM photos WHERE state=?
+            rows = db.execute("""SELECT id, owner, size, created, state FROM photos WHERE state='ready'
                 AND (? IS NULL OR owner=?) ORDER BY created DESC,id LIMIT 25 OFFSET ?""",
-                ("quarantined" if quarantined else "ready", key, key, offset)).fetchall()
+                (key, key, offset)).fetchall()
             return dict(photos=[dict(row) for row in rows[:24]], more=len(rows) > 24)
 
     @app.post("/v1/admin/settings")
@@ -259,6 +328,9 @@ def register(app, store, viewer, owner):
             before = settings(db)
             after = before | payload.model_dump(exclude_unset=True)
             db.execute("UPDATE settings SET social=:social,uploads=:uploads,default_quota_bytes=:default_quota_bytes WHERE id=1", after)
+            if before["file_mib"] != after["file_mib"]:
+                db.execute("INSERT OR REPLACE INTO media_limits VALUES(1,?)", (after["file_mib"],))
+                audit(db, uid, f"Размер снимка · {after['file_mib']} МиБ")
             if before["default_quota_bytes"] != after["default_quota_bytes"]:
                 audit(db, uid, "Общая квота · " + str(after["default_quota_bytes"]) + " байт")
             if before["social"] != after["social"]:
@@ -269,20 +341,6 @@ def register(app, store, viewer, owner):
                 if before[key] != after[key]:
                     audit(db, uid, label + (" · вкл." if after[key] else " · выкл."))
             return after
-
-    @app.post("/v1/admin/photos/{photo}/restore")
-    def restore(photo: UUID, uid=Depends(admin)):
-        key = str(photo)
-        with store.db(True) as db:
-            row = db.execute("SELECT owner,size FROM photos WHERE id=? AND state='quarantined'", (key,)).fetchone()
-            if not row:
-                raise HTTPException(404, "Снимок не найден в карантине.")
-            limit = quota(db, row["owner"])
-            if limit is not None and store.used(db, row["owner"]) + row["size"] > limit:
-                raise HTTPException(409, "Недостаточно места для восстановления снимка.")
-            db.execute("UPDATE photos SET state='ready',quarantined_at=NULL WHERE id=?", (key,))
-            audit(db, uid, "Восстановлен снимок " + key[:8], row["owner"])
-        return {"ok": True}
 
     @app.post("/v1/admin/members/{player}")
     def moderate(player: UUID, payload: Moderation, uid=Depends(admin)):
