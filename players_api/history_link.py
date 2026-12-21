@@ -9,12 +9,13 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 from uuid import UUID
 
 from .media import Local
-from .ydb_store import materialize, records, template, Conflict
+from .ydb_store import materialize, records, template, Conflict, catalog_size
 
 ROOT = Path(__file__).resolve().parents[1]
 SEASONS = (1, 2)
@@ -286,7 +287,7 @@ def run(backend, schema, history, mapping=None, *, apply=False, expected=None, b
         if upserts or deletes:
             backup_snapshot(backup, schema, original)
             try:
-                backend.commit(revision, upserts, deletes)
+                backend.commit(revision, upserts, deletes, catalog=catalog_size(projected))
             except Conflict as exc:
                 raise RuntimeError("YDB changed concurrently; no import committed. Replan and use a new backup path.") from exc
             report["applied"] = True
@@ -295,6 +296,7 @@ def run(backend, schema, history, mapping=None, *, apply=False, expected=None, b
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--iam-stdin", action="store_true", help="Read a temporary IAM token from stdin")
     parser.add_argument("--history", type=Path, default=ROOT / "site/assets/history")
     operation = parser.add_mutually_exclusive_group(required=True)
     operation.add_argument("--prepare", type=Path, metavar="PRIVATE_MAPPING_JSON")
@@ -313,12 +315,18 @@ def main():
         private_path(args.prepare)
     if args.backup:
         private_path(args.backup)
-    mapping = json.loads(private_path(args.mapping).read_text(encoding="utf-8")) if args.mapping else None
+    mapping = json.loads(private_path(args.mapping).read_text(encoding="utf-8-sig")) if args.mapping else None
     history = load_history(args.history)
     from .ydb_store import YdbRecords
     import ydb.iam
     keyfile = os.getenv("YDB_SERVICE_ACCOUNT_KEY_FILE_CREDENTIALS")
-    credentials = ydb.iam.ServiceAccountCredentials.from_file(keyfile) if keyfile else None
+    if args.iam_stdin:
+        token = sys.stdin.readline().strip()
+        if not token:
+            parser.error("Missing IAM token")
+        credentials = ydb.AccessTokenCredentials(token)
+    else:
+        credentials = ydb.iam.ServiceAccountCredentials.from_file(keyfile) if keyfile else None
     backend = YdbRecords(credentials=credentials)
     with tempfile.TemporaryDirectory() as tmp:
         schema = template(Local(Path(tmp)))

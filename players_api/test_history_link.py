@@ -91,6 +91,20 @@ class HistoryLinkTests(unittest.TestCase):
         self.assertEqual(self.backend.snapshot(), (revision, after))
         self.assertFalse((self.root / "unused.db").exists())
 
+    def test_compact_sync_preserves_history_and_media(self):
+        with self.store.db(True) as db:
+            db.execute("INSERT INTO media_limits VALUES(1,12)")
+            db.execute("INSERT INTO videos VALUES(?,?,1)", (self.uid, "abcdefghijk"))
+        self.apply()
+        compact = YdbDirectory(self.backend, self.storage)
+        self.assertTrue(compact.partial)
+        compact.publish([service.Player(id=self.uid, name="MrAbragadabra", stats=self.stats())])
+        with compact.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM achievement_catalog WHERE season IN (1,2)").fetchone()[0], 2253)
+            self.assertEqual(db.execute("SELECT file_mib FROM media_limits").fetchone()[0], 12)
+            self.assertEqual(db.execute("SELECT owner FROM videos").fetchone()[0], self.uid)
+        self.assertEqual(self.plan()["upserts"], 0)
+
     def test_mapping_must_be_explicit_and_existing(self):
         review = run(self.backend, self.schema, self.history)
         candidate = next(e for e in review["seasons"]["1"] if e["nickname"] == "MrAbragadabra")
@@ -131,7 +145,7 @@ class HistoryLinkTests(unittest.TestCase):
         self.assertEqual(self.backend.snapshot(), before)
         plan = self.plan()
         original_commit = self.backend.commit
-        def conflict(*_):
+        def conflict(*_, **kwargs):
             raise Conflict()
         self.backend.commit = conflict
         try:

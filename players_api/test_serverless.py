@@ -26,14 +26,18 @@ class FakeYdb:
     def schema(self): pass
     def revision(self):
         with self.lock: return self.rev
-    def snapshot(self):
-        with self.lock: return self.rev,dict(self.rows)
-    def commit(self,expected,upserts,deletes):
+    def snapshot(self, *, skip_catalog=False):
+        with self.lock:
+            return self.rev, {k: v for k, v in self.rows.items()
+                              if not skip_catalog or not k.startswith("achievement_catalog:")}
+    def commit(self,expected,upserts,deletes, *, catalog=None):
         with self.lock:
             if expected!=self.rev: raise Conflict()
             self.rows.update(upserts)
             for k in deletes: self.rows.pop(k,None)
             self.rev=uuid4().hex
+            if catalog is not None:
+                self.rev += f":c1:{catalog[0]}:{catalog[1]}"
             return self.rev
 
 class FakeS3(Local):
@@ -71,6 +75,56 @@ class CloudContract(unittest.TestCase):
         raw=io.BytesIO()
         Image.new("RGB",(32,32)).save(raw,"PNG")
         self.raw=raw.getvalue()
+
+    def test_compact_restart_and_full_read(self):
+        awards = [service.Award(id=f"test:{i}", title=f"Title {i}") for i in range(1000)]
+        self.store.publish([], catalog=awards)
+        cold = YdbDirectory(self.backend, self.storage)
+        self.assertTrue(cold.partial)
+        self.assertEqual(len(self.backend.rows) - len(cold.rows), 1000)
+        cold.publish([service.Player(**self.player)])
+        self.assertTrue(cold.partial)
+        with cold.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM achievement_catalog").fetchone()[0], 1000)
+        self.store.publish([], catalog=awards[:1])
+        cold.publish([])
+        self.assertTrue(cold.partial)
+        with cold.db() as db:
+            self.assertEqual(db.execute("SELECT id FROM achievement_catalog").fetchall()[0][0], "test:0")
+        cold.publish([], catalog=[])
+        self.assertFalse(any(k.startswith("achievement_catalog:") for k in self.backend.rows))
+
+    def test_legacy_revision_and_partial_limits(self):
+        self.store.publish([], catalog=[service.Award(id="test:x", title="Title")])
+        self.backend.rev = uuid4().hex
+        cold = YdbDirectory(self.backend, self.storage)
+        self.assertFalse(cold.partial)
+        cold.publish([])
+        other = YdbDirectory(self.backend, self.storage)
+        self.assertTrue(other.partial)
+        before = self.backend.snapshot()
+        for limit in ("MAX_ROWS", "MAX_BYTES"):
+            bound = len(other.rows) if limit == "MAX_ROWS" else sum(
+                len(k.encode()) + len(v.encode()) for k, v in other.rows.items())
+            with patch("players_api.ydb_store." + limit, bound):
+                with self.assertRaises(service.HTTPException) as error:
+                    other.publish([])
+                self.assertEqual(error.exception.status_code, 503)
+        self.assertEqual(before, self.backend.snapshot())
+
+    def test_heartbeat_preserves_unchanged_awards(self):
+        player = service.Player(**self.player, achievements=[dict(id="test:a", title="Title")])
+        with patch("players_api.service.time.time", return_value=100):
+            self.store.publish([player])
+        before = dict(self.backend.rows)
+        with patch("players_api.service.time.time", return_value=200):
+            self.store.publish([service.Player(**self.player)])
+        self.assertEqual([k.split(":")[0] for k,v in self.backend.rows.items() if before.get(k)!=v],
+                         ["heartbeat"])
+        player.achievements = []
+        self.store.publish([player])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT awards FROM player_seasons").fetchone()[0], "[]")
 
     def test_signed_form_exact_key_and_size(self):
         from .media import S3
@@ -114,7 +168,47 @@ class CloudContract(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/upload/"+key+"/finish",json={}).status_code,422)
         self.assertEqual(self.client.get("/v1/photos/"+key,follow_redirects=False).status_code,404)
         self.assertNotIn(key,self.storage.staging)
-        self.assertEqual(self.client.post("/v1/upload/start",json={"size":17*1024**2}).status_code,422)
+        self.assertEqual(self.client.post("/v1/upload/start",json={"size":10*1024**2+1}).status_code,413)
+        self.client.post("/v1/upload/start",json={"size":10*1024**2}).raise_for_status()
+
+    def test_media_restart(self):
+        with self.store.db(True) as db:
+            db.execute("INSERT INTO media_limits VALUES(1,2)")
+        self.client.post("/v1/videos",json={"url":"https://youtube.com/watch?v=abcdefghijk"}).raise_for_status()
+        reopened = YdbDirectory(self.backend,self.storage)
+        with reopened.db() as db:
+            self.assertEqual(service.social.file_mib(db), 2)
+            self.assertEqual(db.execute("SELECT video_id FROM videos").fetchone()[0], "abcdefghijk")
+        self.assertEqual(self.client.post("/v1/upload/start",json={"size":2097153}).status_code,413)
+        self.assertEqual(self.client.get("/v1/players/"+self.uid).json()["videos"], ["abcdefghijk"])
+
+    def test_legacy_purge(self):
+        from .purge_quarantine import preview, purge
+        old, live = str(uuid4()), str(uuid4())
+        with self.store.db(True) as db:
+            for key, state in [(old, "quarantined"), (live, "ready")]:
+                db.execute("INSERT INTO photos(id,owner,state,size) VALUES(?,?,?,1)", (key,self.uid,state))
+                self.storage.put(key,b"x")
+                self.storage.put(key+"-thumb",b"y")
+        rows, token = preview(self.store, "test")
+        self.assertEqual([r[0] for r in rows], [old])
+        with self.assertRaises(ValueError):
+            purge(self.store, "different", token)
+        self.assertTrue(self.storage.get(old))
+        with self.store.db(True) as db:
+            db.execute("UPDATE photos SET state='ready' WHERE id=?", (old,))
+        with self.assertRaises(ValueError):
+            purge(self.store, "test", token)
+        with self.store.db(True) as db:
+            db.execute("UPDATE photos SET state='quarantined' WHERE id=?", (old,))
+        self.assertEqual(purge(self.store, "test", token), [])
+        self.assertEqual(preview(self.store, "test")[0], [])
+        for suffix in ("", "-thumb"):
+            with self.assertRaises(FileNotFoundError):
+                self.storage.get(old+suffix)
+            self.assertTrue(self.storage.get(live+suffix))
+        with YdbDirectory(self.backend,self.storage).db() as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT id FROM photos")], [live])
 
     def test_conflicting_writers(self):
         second=YdbDirectory(self.backend,self.storage)

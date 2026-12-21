@@ -276,3 +276,79 @@ summary { cursor:pointer; }
 @media (prefers-reduced-motion: no-preference) {
   #auth[open], #titleDialog[open] { animation: decision-enter .16s ease-out; }
 }
+
+#videoEditor:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+#videoUrl {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+#videoGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 24px;
+  gap: 20px;
+}
+
+#videoGrid p {
+  grid-column: 1/-1;
+  color: var(--quiet);
+}
+
+.videoCard a {
+  display: block;
+  position: relative;
+  aspect-ratio: 16/9;
+  background: var(--tile);
+  overflow: hidden;
+}
+
+.videoCard img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.videoCard a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 42px;
+  height: 30px;
+  border-radius: 8px;
+  background: #171717da url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='white' d='M4 1 L15 8 L4 15Z'/%3E%3C/svg%3E") center/16px no-repeat;
+}
+
+.videoCard a:is(:hover, :focus-visible)::after {
+  background-color: #c71919;
+}
+
+.videoCard button {
+  color: var(--quiet);
+  padding: 8px 0;
+  margin-top: 6px;
+}
+
+.videoCard button:hover {
+  color: var(--gold);
+}
+
+@media (max-width: 700px) {
+  #videoGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 20px;
+    gap: 12px;
+  }
+
+  .tabs {
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+}

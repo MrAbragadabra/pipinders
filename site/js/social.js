@@ -142,7 +142,7 @@ export function community({ request, api, refresh, selectProfileSeason }) {
   async function feed() {
     const seq = ++feedId;
     const uid = $('onlyMember').checked ? $('member').value : '';
-    const url = '/v1/admin/photos?offset=' + offset + (uid ? '&player=' + uid : '') + '&quarantined=' + $('quarantine').checked;
+    const url = '/v1/admin/photos?offset=' + offset + (uid ? '&player=' + uid : '');
     const data = await request(url);
     if (seq !== feedId || $('panel').hidden) return;
     if (!data.photos.length && offset) { offset -= 24; return feed(); }
@@ -158,13 +158,11 @@ export function community({ request, api, refresh, selectProfileSeason }) {
       img.src = open.href + '?thumb=true';
       img.loading = 'lazy';
       open.append(img);
-      const quarantined = photo.state === 'quarantined';
-      const remove = node('button', quarantined ? 'Восстановить' : 'В карантин');
+      const remove = node('button', 'Удалить');
       remove.onclick = async () => {
-        if (await PipindersUI.ask(quarantined ? 'Вернуть снимок?' : 'Скрыть снимок?',
-          'Игрок ' + names.get(photo.owner) + (quarantined ? ' снова увидит снимок в галерее.' : ' больше не увидит снимок в галерее. Он останется в карантине.'),
-          quarantined ? 'Восстановить' : 'В карантин', { danger: !quarantined })) {
-          action(() => quarantined ? post('/v1/admin/photos/' + photo.id + '/restore', {}) : request('/v1/photos/' + photo.id, 'DELETE'));
+        if (await PipindersUI.ask('Удалить снимок игрока ' + names.get(photo.owner) + '?',
+          'Снимок удалится навсегда. Восстановить его не получится.', 'Удалить навсегда', { danger: true })) {
+          action(() => request('/v1/photos/' + photo.id + '?permanent=true', 'DELETE'));
         }
       };
       cell.append(open, node('small', names.get(photo.owner) + ' · ' + mb(photo.size)), remove);
@@ -182,6 +180,7 @@ export function community({ request, api, refresh, selectProfileSeason }) {
       panel = data;
       const previous = $('member').value;
       const names = new Map(panel.members.map(m => [m.id, m.name]));
+      if (document.activeElement !== $('fileMiB')) $('fileMiB').value = panel.settings.file_mib;
       $('social').checked = panel.settings.social;
       $('uploads').checked = panel.settings.uploads;
       if (document.activeElement !== $('defaultQuota')) $('defaultQuota').value = panel.settings.default_quota_bytes / 1048576;
@@ -189,7 +188,7 @@ export function community({ request, api, refresh, selectProfileSeason }) {
       if (names.has(previous)) $('member').value = previous;
       const s = panel.storage;
       $('storage').textContent = 'В галереях · ' + mb(panel.members.reduce((v,m) => v + m.used, 0)) +
-        ' · известный физический объём ' + mb(s.known_bytes) + ' · карантин ' + s.quarantined +
+        ' · известный физический объём ' + mb(s.known_bytes) +
         ' · ожидают ' + s.pending + (s.unknown_objects ? ' · старых объектов без точного размера: ' + s.unknown_objects : '');
       showMember();
       $('audit').replaceChildren(...panel.events.map(e => node('li',
@@ -224,7 +223,7 @@ export function community({ request, api, refresh, selectProfileSeason }) {
   }
   $('older').onclick = () => changePage(offset + 24);
   $('newer').onclick = () => changePage(Math.max(0, offset - 24));
-  $('onlyMember').onchange = $('quarantine').onchange = () => changePage(0);
+  $('onlyMember').onchange = () => changePage(0);
   function quotaValue(id, nullable) {
     const field = $(id);
     if (nullable && field.value === '') return null;
@@ -232,6 +231,9 @@ export function community({ request, api, refresh, selectProfileSeason }) {
     if (!field.value || !Number.isInteger(value) || value < 0 || value > 10240) throw new Error('Укажите целое число от 0 до 10240 МиБ.');
     return value * 1048576;
   }
+  $('saveFileLimit').onclick = () => {
+    if ($('fileMiB').reportValidity()) action(() => post('/v1/admin/settings', {file_mib: $('fileMiB').valueAsNumber}));
+  };
   $('saveDefaultQuota').onclick = () => action(() => post('/v1/admin/settings', {default_quota_bytes: quotaValue('defaultQuota', false)}));
   $('saveMemberQuota').onclick = () => action(() => change({quota_bytes: quotaValue('memberQuota', true)}));
   const change = data => post('/v1/admin/members/' + member().id, data);
@@ -264,4 +266,3 @@ export function community({ request, api, refresh, selectProfileSeason }) {
   }
   return { admin, rating, titleDialog, reset };
 }
-

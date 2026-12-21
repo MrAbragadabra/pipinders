@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://textures.minecraft.net https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; connect-src 'self' https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src https://i.ytimg.com 'self' data: https://textures.minecraft.net https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; connect-src 'self' https://api.pipinders.ru https://storage.yandexcloud.net https://*.storage.yandexcloud.net; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
@@ -10,11 +10,11 @@
   <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
   <script src="/js/theme.js?v=2"></script>
   <link rel="stylesheet" href="/css/base.css?v=13">
-  <link rel="stylesheet" href="/css/players.css?v=4">
+  <link rel="stylesheet" href="/css/players.css?v=5">
   <script src="/js/feedback.js?v=1" defer></script>
   <script src="/js/theme-runtime.js?v=4" defer></script>
   <script src="/js/gallery-image.js?v=3" defer></script>
-  <script type="module" src="/js/players.js?v=5"></script>
+  <script type="module" src="/js/players.js?v=6"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти к содержанию</a>
@@ -71,8 +71,10 @@
             <h3>Доступ</h3>
             <label class="switch"><input type="checkbox" id="social">Социальная система</label>
             <p>Если выключить, раздел будет доступен только администраторам. Синхронизация приостановится.</p>
-            <label class="switch"><input type="checkbox" id="uploads">Загрузка скриншотов</label>
+            <label class="switch"><input type="checkbox" id="uploads">Добавление скриншотов и видео</label>
             <p>Действует для всех, включая администраторов. Просмотр и удаление останутся доступны.</p>
+            <label>Один снимок, МиБ <input id="fileMiB" type="number" min="1" max="100" step="1" required></label>
+            <button id="saveFileLimit" type="button">Сохранить лимит снимка</button>
             <label>Общая квота, МиБ <input id="defaultQuota" type="number" min="0" max="10240" step="1"></label>
             <button id="saveDefaultQuota" type="button">Сохранить общую квоту</button>
             <p id="storage"></p>
@@ -96,7 +98,6 @@
         </div>
         <div class="toolbar">
           <h3>Скриншоты</h3>
-          <label class="switch"><input type="checkbox" id="quarantine">Карантин</label>
           <label class="switch"><input type="checkbox" id="onlyMember">Только выбранный игрок</label>
         </div>
         <div id="moderationPhotos"></div>
@@ -139,6 +140,7 @@
             <div id="stats"></div>
             <div class="tabs">
               <button id="galleryTab" aria-pressed="true">Галерея <span></span></button>
+              <button id="videosTab" aria-pressed="false">Видео <span></span></button>
               <button id="awardsTab" aria-pressed="false">Достижения <span></span></button>
             </div>
             <div id="gallery">
@@ -150,6 +152,14 @@
               </div>
               <div id="uploadStatus" role="status"></div>
               <div id="photos"></div>
+            </div>
+            <div id="videos" hidden>
+              <div id="videoEditor" hidden>
+                <input type="url" id="videoUrl" maxlength="2048" placeholder="Ссылка на YouTube" aria-label="Ссылка на видео YouTube">
+                <button class="action" id="addVideo">+ Добавить</button>
+              </div>
+              <p id="videoStatus" role="status"></p>
+              <div id="videoGrid"></div>
             </div>
             <div id="achievements" hidden>
               <div class="tools">
@@ -210,4 +220,3 @@
   </dialog>
 </body>
 </html>
-
