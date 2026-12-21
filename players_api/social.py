@@ -186,11 +186,16 @@ class Rarity:
         revision = db.execute("SELECT value FROM award_revision").fetchone()[0]
         with self.lock:
             if self.version != revision or self.season != season:
-                self.total = db.execute("""SELECT count(*) FROM player_seasons ps JOIN members m ON m.id=ps.owner
-                    WHERE ps.season=? AND NOT m.hidden AND ps.awards IS NOT NULL""", (season,)).fetchone()[0]
-                self.counts = dict(db.execute("""SELECT json_extract(a.value,'$.id'),count(DISTINCT ps.owner)
-                    FROM player_seasons ps JOIN members m ON m.id=ps.owner, json_each(ps.awards) a
-                    WHERE ps.season=? AND NOT m.hidden GROUP BY 1""", (season,)))
+                # Archive-only participants have no members/players row and cannot
+                # authenticate. Count them only in seasons I–II so historical rarity
+                # remains meaningful even before every legacy account is linked.
+                presence = ("(m.hidden=0 OR (m.id IS NULL AND ps.owner LIKE 'archive:%'))"
+                            if season in (1, 2) else "m.hidden=0")
+                self.total = db.execute(f"""SELECT count(*) FROM player_seasons ps LEFT JOIN members m ON m.id=ps.owner
+                    WHERE ps.season=? AND {presence} AND ps.awards IS NOT NULL""", (season,)).fetchone()[0]
+                self.counts = dict(db.execute(f"""SELECT json_extract(a.value,'$.id'),count(DISTINCT ps.owner)
+                    FROM player_seasons ps LEFT JOIN members m ON m.id=ps.owner, json_each(ps.awards) a
+                    WHERE ps.season=? AND {presence} GROUP BY 1""", (season,)))
                 self.version = revision
                 self.season = season
             return self.total, self.counts
