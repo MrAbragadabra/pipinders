@@ -1,5 +1,6 @@
-import { localizationReady } from './achievement-localization.js?v=1';
+import { loadLocalization } from './achievement-localization.js?v=3';
 (() => {
+  const localizationReady = loadLocalization();
   const N = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
   const metrics = {
     ticks: ['В игре', v => N.format(Math.floor(v / 72000)) + ' ч ' + Math.floor(v / 1200) % 60 + ' мин'],
