@@ -271,5 +271,9 @@
   .launch-row .hero-socials { animation-delay: .60s; }
   .hero-copy:focus-within > *, .actions:focus-within > *,
   .launch-row:focus-within > *, .winter-garland:focus-within,
-  .index-page .site-header nav:focus-within { animation: none; }
+  .index-page .site-header nav:focus-within {
+    /* Finish the entrance immediately without restarting it on blur. */
+    animation-delay: 0s;
+    animation-duration: 0s;
+  }
 }
