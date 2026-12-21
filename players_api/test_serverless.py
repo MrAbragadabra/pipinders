@@ -3,6 +3,7 @@ import io
 import base64
 import json
 from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +51,8 @@ class FakeS3(Local):
         raw=self.staging[key]
         if len(raw)!=size: raise ValueError()
         return raw
+    def has_staging(self,key):
+        return key in self.staging
     def delete_staging(self,key):
         self.staging.pop(key,None)
     def download_url(self,key):
@@ -170,6 +173,41 @@ class CloudContract(unittest.TestCase):
         self.assertNotIn(key,self.storage.staging)
         self.assertEqual(self.client.post("/v1/upload/start",json={"size":10*1024**2+1}).status_code,413)
         self.client.post("/v1/upload/start",json={"size":10*1024**2}).raise_for_status()
+
+    def test_interrupted_upload_recovery_and_expiry(self):
+        from .direct_upload import PENDING_TTL, PROCESSING_TTL
+        import time
+
+        payload = {"size": len(self.raw)}
+        start = "/v1/upload/start"
+        ticket = self.client.post(start, json=payload).json()["id"]
+        recover = f"/v1/upload/{ticket}/recover"
+        self.assertEqual(self.client.post(recover, json={}).status_code, 409)
+        self.assertEqual(self.client.post(start, json=payload).status_code, 409)
+        self.storage.staging[ticket] = self.raw
+        other = TestClient(self.app, base_url="https://api.pipinders.ru", headers={"Origin": ORIGIN})
+        code = other.post("/v1/bridge/code", headers={"Authorization": "Bearer " + TOKEN},
+                          json=self.player | {"id": str(uuid4()), "name": "OtherPlayer"}).json()["code"]
+        other.post("/v1/login", json={"code": code}).raise_for_status()
+        self.assertEqual(other.post(recover, json={}).status_code, 404)
+        with ThreadPoolExecutor(max_workers=2) as tabs:
+            results = list(tabs.map(lambda _: self.client.post(recover, json={}).status_code, range(2)))
+        self.assertIn(200, results)
+        self.assertLessEqual(set(results), {200, 409})
+        self.assertEqual(self.client.post(recover, json={}).json(), {"id": ticket})
+        expired = self.client.post(start, json=payload).json()["id"]
+        with self.store.db(True) as db:
+            db.execute("UPDATE photos SET created=? WHERE id=?", (time.time() - PENDING_TTL - 1, expired))
+            db.execute("UPDATE settings SET default_quota_bytes=?", (2 * len(self.raw),))
+        self.assertEqual(self.client.post(f"/v1/upload/{expired}/recover", json={}).status_code, 410)
+        replacement = self.client.post(start, json=payload)
+        replacement.raise_for_status()
+        with self.store.db(True) as db:
+            db.execute("UPDATE photos SET state='processing',created=? WHERE id=?",
+                       (time.time() - PROCESSING_TTL - 1, replacement.json()["id"]))
+        self.store.cleanup()
+        self.assertEqual(self.client.get("/v1/photos/" + ticket, follow_redirects=False).status_code, 307)
+        self.client.post(start, json=payload).raise_for_status()
 
     def test_media_restart(self):
         with self.store.db(True) as db:

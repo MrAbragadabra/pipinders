@@ -69,7 +69,17 @@ input::placeholder { color: #a4a8c1; }
 #role { font: 13px var(--pixel); color: #c9cde0; }
 #nick { font: clamp(21px,2.4vw,36px)/1.35 var(--pixel); margin: 6px 0 10px; overflow-wrap: anywhere; }
 #presence .presence { font: 15px var(--pixel); }
-#share { margin-left: auto; align-self: flex-start; padding: 9px; color: var(--quiet); }
+.profile-share { flex: none; margin-left: auto; align-self: flex-start; position: relative; }
+#share { box-sizing: border-box; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--quiet); }
+#share:active { background: #282b42; }
+#share:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#shareFeedback { position: absolute; z-index: 1; inset-inline-end: 0; top: calc(100% + 4px); padding: 5px 8px; background: #17192a; color: var(--gold); white-space: nowrap; font-size: 13px; pointer-events: none; }
+#profileLoading { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--quiet); }
+#profileLoading::before { content: ""; width: 18px; height: 18px; border: 3px solid var(--line); border-top-color: var(--gold); }
+@media (prefers-reduced-motion: no-preference) {
+  #profileLoading::before { animation: profile-loading .85s steps(8) infinite; }
+}
+@keyframes profile-loading { to { transform: rotate(1turn); } }
 .head { font-size: 30px; flex: none; display: grid; place-items: center; width: 1.55em; height: 1.55em; }
 #portrait .head { font-size: clamp(62px,6.6vw,93px); }
 .model { position: relative; width: 1em; height: 1em; transform-style: preserve-3d; transform: rotateX(-19deg) rotateY(-29deg); transition: transform .42s ease; }
@@ -119,7 +129,7 @@ dialog p:not(:empty) { margin-top: 16px; }
   .identity { padding: 20px; gap: 16px; }
   #stats div { padding: 13px; }
   #portrait .head { font-size: 52px; }
-  #share { position: absolute; right: 4px; top: 4px; }
+  .profile-share { position: absolute; right: 4px; top: 4px; }
 }
 @media (max-width: 800px) {
   .layout { display: block; margin-top: 18px; }
@@ -162,7 +172,7 @@ dialog p:not(:empty) { margin-top: 16px; }
 .sections [aria-current] { box-shadow:0 3px var(--gold); }
 .notice,#adminMessage:not(:empty) { padding:14px; margin-bottom:18px; background:#393026; color:#ffe09f; }
 .layout { margin-top:0; }
-#identity { isolation:isolate; overflow:hidden; }
+#identity { isolation:isolate; }
 #cover,#identity:has(#cover:not([hidden]))::after {
   position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:-2;
 }

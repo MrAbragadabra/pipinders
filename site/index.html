@@ -36,7 +36,7 @@
   <link rel="preload" href="/assets/fonts/Pipinders.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="/css/base.css?v=13">
   <link rel="stylesheet" href="/css/world.css?v=16">
-  <link rel="stylesheet" href="/css/home.css?v=12">
+  <link rel="stylesheet" href="/css/home.css?v=13">
   <link rel="stylesheet" href="/css/flight.css">
   <script type="application/ld+json">
     {
@@ -52,7 +52,7 @@
   <script src="/js/gallery-image.js?v=2" defer></script>
   <script src="./js/main.js?v=9" defer></script>
   <script src="./js/countdown.js?v=4" defer></script>
-  <script src="./js/application.js?v=1" defer></script>
+  <script src="./js/application.js?v=3" defer></script>
   <script src="/js/world.js?v=5" type="module"></script>
   <script src="/js/flight/game.js" type="module"></script>
   <script src="/js/feedback.js?v=1" defer></script>
@@ -214,12 +214,13 @@
         <div class="application-panel">
           <h3>Заявка на вступление</h3>
           <p>Все поля обязательны.</p>
-          <form id="application-form" method="post" autocomplete="on">
-              <div class="form-field"><label for="nickname">Ник в Minecraft <span>*</span></label><input id="nickname" name="nickname" type="text" placeholder="Steve" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocapitalize="off" spellcheck="false" aria-describedby="nickname-hint"><small id="nickname-hint">Ник твоего лицензионного аккаунта Java Edition: 3–16 символов, латиница, цифры и _.</small></div>
+          <form id="application-form" method="post" autocomplete="on" novalidate>
+              <div class="form-field"><label for="nickname">Ник в Minecraft <span>*</span></label><input id="nickname" name="nickname" type="text" placeholder="Steve" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocapitalize="off" spellcheck="false" aria-describedby="nickname-hint nickname-lookup"><small id="nickname-hint">Ник аккаунта Java Edition: 3–16 символов, латиница, цифры и _. Для проверки передаём в API Minecraft только ник.</small><small id="nickname-lookup" role="status"></small></div>
               <div class="form-field"><label for="contact">Как с тобой связаться? <span>*</span></label><input id="contact" name="contact" type="text" placeholder="Telegram @username / Discord / email" required maxlength="160" minlength="3" aria-describedby="contact-hint"><small id="contact-hint">Укажи один удобный способ связи и свой контакт.</small></div>
+              <div class="form-field"><label for="application-email">Электронная почта <span>*</span></label><input id="application-email" name="email" type="email" required maxlength="254" autocomplete="email" aria-describedby="application-email-hint"><small id="application-email-hint">Укажи почту, чтобы мы могли ответить на твоё обращение</small></div>
               <div class="form-field"><label for="about-player">Расскажи немного о себе <span>*</span></label><textarea id="about-player" name="about" rows="5" placeholder="Что любишь делать в Minecraft? Почему хочешь играть с нами?" required minlength="10" maxlength="1000" aria-describedby="about-hint"></textarea><div class="field-meta"><small id="about-hint">Пары предложений достаточно.</small><small id="about-count" aria-hidden="true">0 / 1000</small></div></div>
               <div class="form-check"><input id="rules-ok" name="rules" type="checkbox" required><label for="rules-ok">Я ознакомлен(а) с <a href="#rules">правилами сервера</a> и согласен(на) их соблюдать.</label></div>
-              <div class="privacy-note" id="privacy-note">Оператор: Минин Александр Данилович. Для рассмотрения заявки мы получаем игровой ник, контакт и твой рассказ о себе; используем Yandex Cloud, SmartCaptcha и почту Timeweb Cloud. Прочитай <a href="/privacy.html" target="_blank" rel="noopener noreferrer">политику обработки персональных данных</a>. Не указывай пароли и лишние личные сведения. Обращения и отзыв согласия: <a href="mailto:apply@pipinders.ru">apply@pipinders.ru</a>.</div>
+              <div class="privacy-note" id="privacy-note">Оператор: Минин Александр Данилович. Для рассмотрения заявки мы получаем игровой ник, контакт, электронную почту и твой рассказ о себе; используем Yandex Cloud, SmartCaptcha и почту Timeweb Cloud. Прочитай <a href="/privacy.html" target="_blank" rel="noopener noreferrer">политику обработки персональных данных</a>. Не указывай пароли и лишние личные сведения. Обращения и отзыв согласия: <a href="mailto:apply@pipinders.ru">apply@pipinders.ru</a>.</div>
               <div class="form-check"><input id="privacy-ok" name="privacy" type="checkbox" required aria-describedby="privacy-note"><label for="privacy-ok">Я даю <a href="/consent.html" target="_blank" rel="noopener noreferrer">отдельное согласие на обработку персональных данных</a> (редакция от 24.11.2026) для рассмотрения моей заявки и связи со мной.</label></div>
               <div class="form-trap" aria-hidden="true" inert><label for="website">Оставьте пустым</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
               <div id="application-captcha" class="application-captcha" hidden></div>
